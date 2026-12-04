@@ -9,24 +9,50 @@ export default function Home() {
     <div className="site">
       <ScrollRuler />
       <main>
-        <header className="intro" id="intro">
-          <div>
-            <h1>Qiyuan Cai</h1>
-            <p className="intro-study">
-              Computer Science, Artificial Intelligence Specialization
-              <br />
-              @{" "}
-              <a className="intro-university" href="https://uwaterloo.ca/">
-                <span className="intro-university-shield" aria-hidden="true" />
-                University of Waterloo
-              </a>.
-            </p>
+        <header className="home-hero" id="intro">
+          <div className="hero-code" aria-hidden="true">
+            <pre>{`type Receipt = {
+  merchant: string;
+  items: LineItem[];
+  total: number;
+};
+
+const receipt = await readOnDevice(image);
+const items = reconcile(receipt);
+
+return splitByItem(items, people);`}</pre>
+            <pre>{`const samples = analyze(audio);
+const spectrum = transform(samples);
+
+const patch = model.predict(spectrum);
+
+synth.connect(output);
+synth.play(patch);`}</pre>
           </div>
-          <div className="intro-project">
-            <p className="intro-project-label">Currently building</p>
-            <a href="#sliplet">Sliplet <span aria-hidden="true">↗</span></a>
-            <p>An iOS app for reading receipts on-device and splitting bills by item.</p>
+          <a className="hero-scroll" href="#profile">
+            Scroll to explore
+            <span className="hero-chevron" aria-hidden="true" />
+          </a>
+          <div className="intro">
+            <div>
+              <h1>Qiyuan Cai</h1>
+              <p className="intro-study">
+                Computer Science, Artificial Intelligence Specialization
+                <br />
+                @{" "}
+                <a className="intro-university" href="https://uwaterloo.ca/">
+                  <span className="intro-university-shield" aria-hidden="true" />
+                  University of Waterloo
+                </a>.
+              </p>
+            </div>
+            <div className="intro-project">
+              <p className="intro-project-label">Currently building</p>
+              <a href="#sliplet">Sliplet <span aria-hidden="true">↗</span></a>
+              <p>An iOS app for reading receipts on-device and splitting bills by item.</p>
+            </div>
           </div>
+          <div id="profile" className="hero-profile-anchor" tabIndex={-1} />
         </header>
 
         <section className="section about" id="about" aria-labelledby="about-title">
