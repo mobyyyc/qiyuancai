@@ -24,10 +24,6 @@
     overscroll-behavior-y: none;
   }
 
-  .hero {
-    overflow: clip;
-  }
-
   .opening {
     position: absolute;
     z-index: 1;
@@ -54,8 +50,8 @@
   .movingTitle {
     position: absolute;
     z-index: 1;
-    left: 50%;
-    top: 50%;
+    left: 0;
+    top: 0;
     translate: -50% -50%;
     pointer-events: none;
   }
@@ -122,7 +118,7 @@
   .column > span:nth-child(7n) { font-weight: 700; }
 
   :global(:root:not(:has(:target:not(#intro)))) .hero[data-phase="initial"],
-  .hero[data-phase="opening"] {
+  .hero:is([data-phase="opening"], [data-phase="returning"]) {
     min-height: 100svh;
   }
 

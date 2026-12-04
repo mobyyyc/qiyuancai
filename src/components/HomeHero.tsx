@@ -4,9 +4,8 @@ import { useEffect, useRef } from "react";
 import styles from "./HomeHero.module.css";
 
 const name = "Qiyuan Cai";
-const wheelPause = 180;
 const gestureThreshold = 12;
-const motionDuration = 700;
+const motionDuration = 430;
 
 const rainColumns = [
   "01 A3 0F 11 E2 00 8C B7 1D 00 2F A1 82 04",
@@ -41,17 +40,15 @@ export default function HomeHero() {
     const moving = movingTitle.current;
     const details = [study.current, project.current];
     const link = cue.current;
-    if (!section || !content || !heading || !stage || !moving || !link) return;
+    const nextSections = section?.nextElementSibling;
+    if (!section || !content || !heading || !stage || !moving || !link || !nextSections) return;
 
     const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
     let phase: Phase = "initial";
     let animations: Animation[] = [];
     let finishTimer = 0;
-    let lastWheel = -Infinity;
-    let wheelStartedAtTop = false;
-    let wheelDistance = 0;
-    let consumeWheel = false;
-    let touch: { x: number; y: number; startedAtTop: boolean; consumed: boolean } | null = null;
+    let previousScroll = window.scrollY;
+    let touch: { x: number; y: number } | null = null;
     const atTop = () => window.scrollY <= 1;
     const transitioning = () => phase === "entering" || phase === "returning";
 
@@ -74,32 +71,30 @@ export default function HomeHero() {
       const headingRect = heading!.getBoundingClientRect();
       const openingHeight = stage!.offsetHeight;
       const profileHeight = content!.offsetHeight;
-      const fullHeight = Math.max(openingHeight, profileHeight);
+      const heightDifference = Math.max(0, openingHeight - profileHeight);
+      const largeFont = parseFloat(getComputedStyle(moving!).fontSize);
+      const smallFont = parseFloat(getComputedStyle(heading!).fontSize);
+      // Measure once, then move the title and the sections using transforms.
       const centered = {
-        left: `${sectionRect.width / 2}px`,
-        top: `${openingHeight / 2}px`,
-        fontSize: getComputedStyle(moving!).fontSize,
+        transform: `translate(${sectionRect.width / 2}px, ${openingHeight / 2}px) scale(1)`,
       };
+      const inlineX = headingRect.left - sectionRect.left + headingRect.width / 2;
+      const inlineY = headingRect.top - sectionRect.top + headingRect.height / 2;
       const inline = {
-        left: `${headingRect.left - sectionRect.left + headingRect.width / 2}px`,
-        top: `${headingRect.top - sectionRect.top + headingRect.height / 2}px`,
-        fontSize: getComputedStyle(heading!).fontSize,
+        transform: `translate(${inlineX}px, ${inlineY}px) scale(${smallFont / largeFont})`,
       };
+      const sectionOffset = { transform: `translateY(${enter ? heightDifference : -heightDifference}px)` };
       const timing = { duration: motionDuration, easing: "ease-in-out", fill: "both" } as const;
       if (!enter) section!.dataset.replayed = "";
       setPhase(enter ? "entering" : "returning");
       animations = [
         moving!.animate(enter ? [centered, inline] : [inline, centered], timing),
-        section!.animate(
-          enter ? [{ height: `${fullHeight}px` }, { height: `${profileHeight}px` }]
-            : [{ height: `${profileHeight}px` }, { height: `${fullHeight}px` }],
-          timing,
-        ),
+        nextSections!.animate([sectionOffset, { transform: "translateY(0)" }], timing),
       ];
       for (const element of details) {
         if (!element) continue;
         animations.push(element.animate(
-          enter ? [{ opacity: 0 }, { opacity: 0, offset: 0.55 }, { opacity: 1 }]
+          enter ? [{ opacity: 0 }, { opacity: 0, offset: 0.36 }, { opacity: 1 }]
             : [{ opacity: 1 }, { opacity: 0, offset: 0.45 }, { opacity: 0 }],
           timing,
         ));
@@ -120,54 +115,38 @@ export default function HomeHero() {
 
     function wheel(event: WheelEvent) {
       if (preference.matches || event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
-      if (event.timeStamp - lastWheel > wheelPause) {
-        wheelStartedAtTop = atTop();
-        wheelDistance = 0;
-        consumeWheel = false;
-      }
-      lastWheel = event.timeStamp;
-      if (transitioning() || consumeWheel) {
-        consumeWheel = true;
+      if (transitioning()) {
         event.preventDefault();
         return;
       }
       if (phase === "opening") {
         event.preventDefault();
-        if (event.deltaY > 0) {
-          consumeWheel = true;
-          transition("profile");
-        }
-      } else if (wheelStartedAtTop && atTop() && event.deltaY < 0) {
+        if (event.deltaY > 0) transition("profile");
+      } else if (phase === "profile" && atTop() && event.deltaY < 0) {
         event.preventDefault();
-        wheelDistance += event.deltaMode === 0 ? -event.deltaY : gestureThreshold;
-        if (wheelDistance >= gestureThreshold) {
-          consumeWheel = true;
-          transition("opening");
-        }
+        transition("opening");
       }
     }
 
     function touchStart(event: TouchEvent) {
       const point = event.touches[0];
       touch = event.touches.length === 1 && point
-        ? { x: point.clientX, y: point.clientY, startedAtTop: atTop(), consumed: transitioning() }
+        ? { x: point.clientX, y: point.clientY }
         : null;
     }
 
     function touchMove(event: TouchEvent) {
       if (preference.matches || !touch || event.touches.length !== 1) return;
-      if (touch.consumed || transitioning()) {
-        touch.consumed = true;
+      if (transitioning()) {
         event.preventDefault();
         return;
       }
       const point = event.touches[0];
       const vertical = touch.y - point.clientY;
       if (Math.abs(vertical) <= Math.abs(touch.x - point.clientX)) return;
-      if (phase === "opening" || (touch.startedAtTop && atTop() && vertical < 0)) {
+      if (phase === "opening" || (phase === "profile" && atTop() && vertical < 0)) {
         event.preventDefault();
         if (phase === "opening" ? vertical >= gestureThreshold : vertical <= -gestureThreshold) {
-          touch.consumed = true;
           transition(phase === "opening" ? "profile" : "opening");
         }
       }
@@ -211,10 +190,10 @@ export default function HomeHero() {
     }
 
     function checkPosition() {
-      if (atTop()) return;
-      wheelStartedAtTop = false;
-      if (touch) touch.startedAtTop = false;
-      skipOpening();
+      const wasBelowTop = previousScroll > 1;
+      previousScroll = window.scrollY;
+      if (!atTop()) skipOpening();
+      else if (wasBelowTop && phase === "profile" && !preference.matches) transition("opening");
     }
 
     function checkPreference() {
