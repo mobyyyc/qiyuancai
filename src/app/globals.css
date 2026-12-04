@@ -96,6 +96,19 @@ a:focus-visible {
   background: color-mix(in srgb, var(--muted) 45%, var(--paper));
 }
 
+.intro-university {
+  white-space: nowrap;
+}
+
+.intro-university-shield {
+  display: inline-block;
+  width: 0.83em;
+  height: 0.95em;
+  margin-inline-end: 0.35em;
+  vertical-align: -0.12em;
+  background: url("/waterloo-shield.svg") center / contain no-repeat;
+}
+
 .intro-project {
   justify-self: end;
   max-width: 28ch;

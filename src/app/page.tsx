@@ -15,7 +15,11 @@ export default function Home() {
             <p className="intro-study">
               Computer Science, Artificial Intelligence Specialization
               <br />
-              @ University of Waterloo.
+              @{" "}
+              <a className="intro-university" href="https://uwaterloo.ca/">
+                <span className="intro-university-shield" aria-hidden="true" />
+                University of Waterloo
+              </a>.
             </p>
           </div>
           <div className="intro-project">
