@@ -16,21 +16,19 @@
 
 @media (prefers-reduced-motion: no-preference) {
   :global(html):has(.hero) {
+    overscroll-behavior-y: none;
     scrollbar-gutter: stable;
   }
 
-  :global(html):has(.hero:is([data-phase="opening"], [data-phase="entering"], [data-phase="returning"])) {
-    overflow-y: hidden;
-    overscroll-behavior-y: none;
-  }
-
   .opening {
-    position: absolute;
-    z-index: 1;
+    position: fixed;
+    z-index: 2;
     inset: 0 0 auto;
-    height: 100svh;
+    isolation: isolate;
+    height: 100dvh;
     display: grid;
     place-items: center;
+    background: var(--paper);
     visibility: hidden;
     pointer-events: none;
   }
@@ -48,8 +46,8 @@
   }
 
   .movingTitle {
-    position: absolute;
-    z-index: 1;
+    position: fixed;
+    z-index: 3;
     left: 0;
     top: 0;
     translate: -50% -50%;
@@ -92,10 +90,18 @@
     gap: 0.5rem;
     overflow: clip;
     color: var(--link);
-    opacity: 0.095;
     mask-image: radial-gradient(ellipse at center, transparent 7%, #000 56%, transparent 100%);
     pointer-events: none;
-    transition: opacity 450ms ease;
+  }
+
+  .profileRain {
+    opacity: 0.095;
+  }
+
+  .openingRain {
+    width: min(100% - clamp(3rem, 12vw, 12rem), 70rem);
+    margin-inline: auto;
+    opacity: 0.28;
   }
 
   .column {
@@ -117,29 +123,19 @@
   .column > span:nth-child(4n) { opacity: 0.36; }
   .column > span:nth-child(7n) { font-weight: 700; }
 
-  :global(:root:not(:has(:target:not(#intro)))) .hero[data-phase="initial"],
-  .hero:is([data-phase="opening"], [data-phase="returning"]) {
-    min-height: 100svh;
+  :global(:root:not(:has(:target:not(#intro)))) .hero[data-phase="initial"] .opening,
+  .hero:is([data-phase="opening"], [data-phase="entering"], [data-phase="returning"]) .opening {
+    visibility: visible;
   }
 
   :global(:root:not(:has(:target:not(#intro)))) .hero[data-phase="initial"] .opening,
   .hero[data-phase="opening"] .opening {
-    visibility: visible;
-  }
-
-  :global(:root:not(:has(:target:not(#intro)))) .hero[data-phase="initial"] .cue,
-  .hero[data-phase="opening"] .cue {
     pointer-events: auto;
+    touch-action: pan-x pinch-zoom;
   }
 
-  :global(:root:not(:has(:target:not(#intro)))) .hero[data-phase="initial"] :global(.intro) h1,
-  .hero:is([data-phase="opening"], [data-phase="entering"], [data-phase="returning"]) :global(.intro) h1 {
-    opacity: 0;
-  }
-
-  :global(:root:not(:has(:target:not(#intro)))) .hero[data-phase="initial"] :global(.intro) :is(p, a),
-  .hero[data-phase="opening"] :global(.intro) :is(p, a),
-  .hero[data-phase="returning"] :global(.intro) a {
+  .hero:is([data-phase="entering"], [data-phase="returning"]) :is(.typedTitle, .cue),
+  .hero:is([data-phase="entering"], [data-phase="returning"]) :global(.intro) h1 {
     visibility: hidden;
   }
 
@@ -147,19 +143,15 @@
     display: block;
   }
 
-  .hero:is([data-phase="initial"], [data-phase="opening"], [data-phase="returning"]) .rain {
-    opacity: 0.28;
-  }
-
-  .hero:is([data-phase="initial"], [data-phase="opening"]) .column {
+  .hero:not([data-phase="profile"]) .openingRain .column {
     animation: fall 4.2s linear both;
   }
 
-  .hero:is([data-phase="initial"], [data-phase="opening"]) .column:nth-child(2n) {
+  .openingRain .column:nth-child(2n) {
     animation-duration: 3.7s;
   }
 
-  .hero:is([data-phase="initial"], [data-phase="opening"]) .column:nth-child(3n) {
+  .openingRain .column:nth-child(3n) {
     animation-delay: 0.45s;
     animation-duration: 3.4s;
   }

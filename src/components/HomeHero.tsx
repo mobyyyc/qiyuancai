@@ -5,9 +5,9 @@ import styles from "./HomeHero.module.css";
 
 const name = "Qiyuan Cai";
 const gestureThreshold = 12;
-const returnThreshold = 18;
-const wheelPause = 95;
-const motionDuration = 340;
+const wheelPause = 80;
+const wheelTailTimeout = 120;
+const motionDuration = 280;
 
 const rainColumns = [
   "01 A3 0F 11 E2 00 8C B7 1D 00 2F A1 82 04",
@@ -24,177 +24,193 @@ const rainColumns = [
 
 type Phase = "initial" | "opening" | "entering" | "profile" | "returning";
 
+function CodeRain({ className }: { className: string }) {
+  return (
+    <div className={`${styles.rain} ${className}`} aria-hidden="true">
+      {rainColumns.map((column) => (
+        <div className={styles.column} key={column}>
+          {column.split(" ").map((token, index) => <span key={index}>{token}</span>)}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function HomeHero() {
   const hero = useRef<HTMLElement>(null);
-  const profile = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const opening = useRef<HTMLDivElement>(null);
   const movingTitle = useRef<HTMLSpanElement>(null);
-  const study = useRef<HTMLParagraphElement>(null);
-  const project = useRef<HTMLDivElement>(null);
   const cue = useRef<HTMLAnchorElement>(null);
 
   useEffect(() => {
     const section = hero.current;
-    const content = profile.current;
     const heading = title.current;
     const stage = opening.current;
     const moving = movingTitle.current;
-    const details = [study.current, project.current];
     const link = cue.current;
-    const nextSections = section?.nextElementSibling;
-    if (!section || !content || !heading || !stage || !moving || !link || !nextSections) return;
+    if (!section || !heading || !stage || !moving || !link) return;
 
     const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
     let phase: Phase = "initial";
     let animations: Animation[] = [];
-    let finishTimer = 0;
+    let tailTimer = 0;
+    let wheelIsBlocking = false;
+    let ignoreDownwardTail = false;
     let wheelGesture = {
-      lastEvent: -Infinity,
+      lastInput: -Infinity,
       direction: 0,
-      previousDelta: 0,
-      peakDelta: 0,
+      peak: 0,
+      trough: Infinity,
       startedAtTop: false,
-      consumed: false,
-      upward: 0,
+      distance: 0,
     };
-    let touch: { x: number; y: number; startedAtTop: boolean; consumed: boolean } | null = null;
+    let touch: { x: number; y: number; startedAtTop: boolean; handled: boolean } | null = null;
     let transitionKey: string | null = null;
     const atTop = () => window.scrollY <= 1;
-    const transitioning = () => phase === "entering" || phase === "returning";
+
+    function updateWheelListener() {
+      window.removeEventListener("wheel", wheel);
+      wheelIsBlocking = phase === "opening" || ignoreDownwardTail;
+      if (!preference.matches) window.addEventListener("wheel", wheel, { passive: !wheelIsBlocking });
+    }
 
     function setPhase(next: Phase) {
       phase = next;
       section!.dataset.phase = next;
+      if (wheelIsBlocking !== (phase === "opening" || ignoreDownwardTail)) updateWheelListener();
     }
 
     function settle(next: "opening" | "profile") {
       setPhase(next);
-      window.clearTimeout(finishTimer);
-      for (const animation of animations) animation.cancel();
+      for (const animation of animations) {
+        animation.onfinish = null;
+        animation.cancel();
+      }
       animations = [];
     }
 
     function transition(next: "opening" | "profile", focusHeading = false) {
-      if (transitioning() || !atTop()) return;
+      if (!atTop()) return;
       const enter = next === "profile";
-      const sectionRect = section!.getBoundingClientRect();
-      const headingRect = heading!.getBoundingClientRect();
-      const openingHeight = stage!.offsetHeight;
-      const profileHeight = content!.offsetHeight;
-      const heightDifference = Math.max(0, openingHeight - profileHeight);
+      if (phase !== (enter ? "opening" : "profile")) return;
+
+      const bounds = heading!.getBoundingClientRect();
       const largeFont = parseFloat(getComputedStyle(moving!).fontSize);
       const smallFont = parseFloat(getComputedStyle(heading!).fontSize);
-      // Measure once, then move the title and the sections using transforms.
-      const centered = {
-        transform: `translate(${sectionRect.width / 2}px, ${openingHeight / 2}px) scale(1)`,
-      };
-      const inlineX = headingRect.left - sectionRect.left + headingRect.width / 2;
-      const inlineY = headingRect.top - sectionRect.top + headingRect.height / 2;
+      const centered = { transform: `translate(${stage!.offsetWidth / 2}px, ${stage!.offsetHeight / 2}px) scale(1)` };
       const inline = {
-        transform: `translate(${inlineX}px, ${inlineY}px) scale(${smallFont / largeFont})`,
+        transform: `translate(${bounds.left + bounds.width / 2}px, ${bounds.top + bounds.height / 2}px) scale(${smallFont / largeFont})`,
       };
-      const sectionOffset = { transform: `translateY(${enter ? heightDifference : -heightDifference}px)` };
       const timing = {
         duration: motionDuration,
         easing: "cubic-bezier(0.65, 0, 0.35, 1)",
         fill: "both",
       } as const;
+
       if (!enter) section!.dataset.replayed = "";
       setPhase(enter ? "entering" : "returning");
+      const fadeIn = [{ opacity: 0 }, { opacity: 1 }];
+      const fadeOut = [{ opacity: 1 }, { opacity: 0 }];
       animations = [
         moving!.animate(enter ? [centered, inline] : [inline, centered], timing),
-        nextSections!.animate([sectionOffset, { transform: "translateY(0)" }], timing),
+        stage!.animate(enter ? fadeOut : fadeIn, timing),
       ];
-      for (const element of details) {
-        if (!element) continue;
-        animations.push(element.animate(
-          enter ? [{ opacity: 0 }, { opacity: 0, offset: 0.36 }, { opacity: 1 }]
-            : [{ opacity: 1 }, { opacity: 0, offset: 0.45 }, { opacity: 0 }],
-          timing,
-        ));
-      }
-
-      const finish = () => {
-        if (!transitioning()) return;
+      animations[0].onfinish = () => {
         settle(next);
         if (focusHeading) heading!.focus({ preventScroll: true });
       };
-      animations[0].onfinish = finish;
-      finishTimer = window.setTimeout(finish, motionDuration + 100);
+    }
+
+    function releaseWheelTail() {
+      window.clearTimeout(tailTimer);
+      ignoreDownwardTail = false;
+      if (wheelIsBlocking && phase !== "opening") updateWheelListener();
     }
 
     function skipOpening() {
       if (phase !== "profile") settle("profile");
+      if (ignoreDownwardTail) releaseWheelTail();
     }
 
     function wheel(event: WheelEvent) {
-      if (preference.matches || event.ctrlKey || !event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
-      const direction = Math.sign(event.deltaY);
-      const delta = event.deltaMode === 0 ? Math.abs(event.deltaY) : returnThreshold;
-      // Trackpads can report a decaying tail long after the user lifts their fingers.
-      const renewedInput = delta >= returnThreshold
-        && wheelGesture.previousDelta <= wheelGesture.peakDelta * 0.75
-        && delta >= Math.max(wheelGesture.previousDelta * 1.8, wheelGesture.previousDelta + 8);
-      const directionChanged = direction !== wheelGesture.direction && delta >= 6;
-      const paused = delta >= 2 && event.timeStamp - wheelGesture.lastEvent > wheelPause;
-      if (!wheelGesture.direction || directionChanged || paused || renewedInput) {
-        wheelGesture = {
-          lastEvent: event.timeStamp,
-          direction,
-          previousDelta: 0,
-          peakDelta: 0,
-          startedAtTop: atTop(),
-          consumed: false,
-          upward: 0,
-        };
-      }
-      if (delta >= 2) wheelGesture.lastEvent = event.timeStamp;
-      wheelGesture.previousDelta = delta;
-      wheelGesture.peakDelta = Math.max(wheelGesture.peakDelta, delta);
+      if (event.ctrlKey || !event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
 
-      if (transitioning() || wheelGesture.consumed) {
-        event.preventDefault();
-        return;
+      const direction = Math.sign(event.deltaY);
+      const delta = event.deltaMode === 0 ? Math.abs(event.deltaY) : gestureThreshold;
+      const { lastInput, peak, trough } = wheelGesture;
+      const changesDirection = direction !== wheelGesture.direction && delta >= 2;
+      // Momentum decays. A renewed rise after a trough is a fresh swipe even with no gap.
+      const risesAgain = trough < peak * 0.75 && delta >= Math.max(3, trough + 2, trough * 1.4);
+      const startsGesture = changesDirection || risesAgain || (delta >= 2 && event.timeStamp - lastInput > wheelPause);
+      if (startsGesture) {
+        wheelGesture = { lastInput: event.timeStamp, direction, peak: delta, trough: delta, startedAtTop: atTop(), distance: 0 };
+      } else if (direction === wheelGesture.direction) {
+        if (delta >= 2) wheelGesture.lastInput = event.timeStamp;
+        if (delta > peak) {
+          wheelGesture.peak = delta;
+          wheelGesture.trough = delta;
+        } else {
+          wheelGesture.trough = Math.min(trough, delta);
+        }
       }
+
+      if (ignoreDownwardTail) {
+        if (startsGesture) {
+          // WebKit can keep the native wheel transaction latched to the opening.
+          // Apply the first renewed delta here, then give the rest back to the browser.
+          const takingOver = direction > 0;
+          if (takingOver) event.preventDefault();
+          releaseWheelTail();
+          if (phase === "entering") settle("profile");
+          if (takingOver) {
+            const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1;
+            window.scrollBy({ top: event.deltaY * unit, behavior: "instant" });
+            return;
+          }
+        } else if (direction > 0) {
+          event.preventDefault();
+          window.clearTimeout(tailTimer);
+          tailTimer = window.setTimeout(releaseWheelTail, wheelTailTimeout);
+          return;
+        }
+      }
+
       if (phase === "opening") {
         event.preventDefault();
-        if (event.deltaY > 0 && delta >= 2) {
-          wheelGesture.consumed = true;
+        if (direction > 0 && delta >= 2) {
+          ignoreDownwardTail = true;
+          tailTimer = window.setTimeout(releaseWheelTail, wheelTailTimeout);
           transition("profile");
         }
-      } else if (phase === "profile" && wheelGesture.startedAtTop && atTop() && event.deltaY < 0) {
-        event.preventDefault();
-        wheelGesture.upward += delta;
-        if (wheelGesture.upward >= returnThreshold) {
-          wheelGesture.consumed = true;
-          transition("opening");
-        }
+      } else if (phase === "profile" && atTop() && wheelGesture.startedAtTop && wheelGesture.direction < 0 && direction < 0) {
+        wheelGesture.distance += delta;
+        if (wheelGesture.distance >= 6) transition("opening");
       }
     }
 
     function touchStart(event: TouchEvent) {
+      if (preference.matches) return;
       const point = event.touches[0];
-      touch = event.touches.length === 1 && point
-        ? { x: point.clientX, y: point.clientY, startedAtTop: atTop(), consumed: false }
-        : null;
+      if (event.touches.length !== 1 || !point) {
+        touch = null;
+        return;
+      }
+      if (phase === "entering") skipOpening();
+      touch = { x: point.clientX, y: point.clientY, startedAtTop: atTop(), handled: false };
     }
 
     function touchMove(event: TouchEvent) {
-      if (preference.matches || !touch || event.touches.length !== 1) return;
-      if (transitioning() || touch.consumed) {
-        event.preventDefault();
-        return;
-      }
+      if (!touch || touch.handled || event.touches.length !== 1) return;
       const point = event.touches[0];
       const vertical = touch.y - point.clientY;
       if (Math.abs(vertical) <= Math.abs(touch.x - point.clientX)) return;
-      if (phase === "opening" || (phase === "profile" && touch.startedAtTop && atTop() && vertical < 0)) {
-        event.preventDefault();
-        if (phase === "opening" ? vertical >= gestureThreshold : vertical <= -returnThreshold) {
-          touch.consumed = true;
-          transition(phase === "opening" ? "profile" : "opening");
-        }
+      if (phase === "opening" && vertical >= gestureThreshold) {
+        touch.handled = true;
+        transition("profile");
+      } else if (phase === "profile" && touch.startedAtTop && atTop() && vertical <= -gestureThreshold) {
+        touch.handled = true;
+        transition("opening");
       }
     }
 
@@ -205,17 +221,12 @@ export default function HomeHero() {
         event.preventDefault();
         return;
       }
-      if (event.key === "Escape") {
-        skipOpening();
-        return;
-      }
+      if (event.key === "Escape" || event.key === "End") skipOpening();
       if (event.target instanceof HTMLElement && event.target.closest("a, button, input, select, textarea, [contenteditable]")) return;
 
       const down = event.key === "ArrowDown" || event.key === "PageDown" || (event.key === " " && !event.shiftKey);
       const up = event.key === "ArrowUp" || event.key === "PageUp" || (event.key === " " && event.shiftKey);
-      if (event.key === "End") skipOpening();
-      if (transitioning() && (down || up)) event.preventDefault();
-      else if (phase === "opening" && down) {
+      if (phase === "opening" && down) {
         event.preventDefault();
         transitionKey = event.key;
         transition("profile", true);
@@ -227,7 +238,7 @@ export default function HomeHero() {
     }
 
     function activateCue(event: MouseEvent) {
-      if (preference.matches || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
       transition("profile", true);
     }
@@ -239,7 +250,11 @@ export default function HomeHero() {
     function prepareAnchor(event: MouseEvent) {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       const anchor = event.target instanceof Element && event.target.closest<HTMLAnchorElement>('a[href^="#"]');
-      if (anchor && anchor !== link && anchor.hash !== "#intro") skipOpening();
+      if (anchor && anchor !== link) skipOpening();
+    }
+
+    function revealFocus(event: FocusEvent) {
+      if (event.target !== link) skipOpening();
     }
 
     function checkPosition() {
@@ -250,7 +265,9 @@ export default function HomeHero() {
     }
 
     function checkPreference() {
+      touch = null;
       if (preference.matches) skipOpening();
+      updateWheelListener();
     }
 
     function resize() {
@@ -260,10 +277,11 @@ export default function HomeHero() {
 
     const deepLink = location.hash && location.hash !== "#intro";
     setPhase(!preference.matches && !deepLink && atTop() ? "opening" : "profile");
-    window.addEventListener("wheel", wheel, { passive: false });
+    updateWheelListener();
     window.addEventListener("touchstart", touchStart, { passive: true });
-    window.addEventListener("touchmove", touchMove, { passive: false });
+    window.addEventListener("touchmove", touchMove, { passive: true });
     window.addEventListener("keydown", keyboard);
+    window.addEventListener("focusin", revealFocus);
     window.addEventListener("hashchange", followAnchor);
     window.addEventListener("click", prepareAnchor, true);
     window.addEventListener("scroll", checkPosition, { passive: true });
@@ -272,11 +290,12 @@ export default function HomeHero() {
     link.addEventListener("click", activateCue);
 
     return () => {
-      settle("profile");
+      skipOpening();
       window.removeEventListener("wheel", wheel);
       window.removeEventListener("touchstart", touchStart);
       window.removeEventListener("touchmove", touchMove);
       window.removeEventListener("keydown", keyboard);
+      window.removeEventListener("focusin", revealFocus);
       window.removeEventListener("hashchange", followAnchor);
       window.removeEventListener("click", prepareAnchor, true);
       window.removeEventListener("scroll", checkPosition);
@@ -288,16 +307,9 @@ export default function HomeHero() {
 
   return (
     <header className={styles.hero} id="intro" data-phase="initial" ref={hero}>
-      <div className={styles.rain} aria-hidden="true">
-        {rainColumns.map((column) => (
-          <div className={styles.column} key={column}>
-            {column.split(" ").map((token, index) => (
-              <span key={index}>{token}</span>
-            ))}
-          </div>
-        ))}
-      </div>
+      <CodeRain className={styles.profileRain} />
       <div className={styles.opening} ref={opening}>
+        <CodeRain className={styles.openingRain} />
         <span className={styles.typedTitle} aria-hidden="true">
           {Array.from(name).map((letter, index) => (
             <span key={index} style={{ animationDelay: `${110 + index * 70}ms` }}>
@@ -311,10 +323,10 @@ export default function HomeHero() {
         </a>
       </div>
       <span className={styles.movingTitle} aria-hidden="true" ref={movingTitle}>{name}</span>
-      <div className="intro" id="profile" ref={profile}>
+      <div className="intro" id="profile">
         <div>
           <h1 tabIndex={-1} ref={title}>{name}</h1>
-          <p className="intro-study" ref={study}>
+          <p className="intro-study">
             Computer Science, Artificial Intelligence Specialization
             <br />
             @{" "}
@@ -324,7 +336,7 @@ export default function HomeHero() {
             </a>.
           </p>
         </div>
-        <div className="intro-project" ref={project}>
+        <div className="intro-project">
           <p className="intro-project-label">Currently building</p>
           <a href="#sliplet">Sliplet <span aria-hidden="true">↗</span></a>
           <p>An iOS app for reading receipts on-device and splitting bills by item.</p>
