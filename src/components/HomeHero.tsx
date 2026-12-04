@@ -5,9 +5,9 @@ import styles from "./HomeHero.module.css";
 
 const name = "Qiyuan Cai";
 const gestureThreshold = 12;
-const returnThreshold = 24;
-const wheelPause = 220;
-const motionDuration = 430;
+const returnThreshold = 18;
+const wheelPause = 95;
+const motionDuration = 340;
 
 const rainColumns = [
   "01 A3 0F 11 E2 00 8C B7 1D 00 2F A1 82 04",
@@ -49,7 +49,15 @@ export default function HomeHero() {
     let phase: Phase = "initial";
     let animations: Animation[] = [];
     let finishTimer = 0;
-    let wheelGesture = { lastEvent: -Infinity, startedAtTop: false, consumed: false, upward: 0 };
+    let wheelGesture = {
+      lastEvent: -Infinity,
+      direction: 0,
+      previousDelta: 0,
+      peakDelta: 0,
+      startedAtTop: false,
+      consumed: false,
+      upward: 0,
+    };
     let touch: { x: number; y: number; startedAtTop: boolean; consumed: boolean } | null = null;
     let transitionKey: string | null = null;
     const atTop = () => window.scrollY <= 1;
@@ -122,25 +130,42 @@ export default function HomeHero() {
 
     function wheel(event: WheelEvent) {
       if (preference.matches || event.ctrlKey || !event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
-      if (event.timeStamp - wheelGesture.lastEvent > wheelPause) {
-        wheelGesture = { lastEvent: event.timeStamp, startedAtTop: atTop(), consumed: false, upward: 0 };
+      const direction = Math.sign(event.deltaY);
+      const delta = event.deltaMode === 0 ? Math.abs(event.deltaY) : returnThreshold;
+      // Trackpads can report a decaying tail long after the user lifts their fingers.
+      const renewedInput = delta >= returnThreshold
+        && wheelGesture.previousDelta <= wheelGesture.peakDelta * 0.75
+        && delta >= Math.max(wheelGesture.previousDelta * 1.8, wheelGesture.previousDelta + 8);
+      const directionChanged = direction !== wheelGesture.direction && delta >= 6;
+      const paused = delta >= 2 && event.timeStamp - wheelGesture.lastEvent > wheelPause;
+      if (!wheelGesture.direction || directionChanged || paused || renewedInput) {
+        wheelGesture = {
+          lastEvent: event.timeStamp,
+          direction,
+          previousDelta: 0,
+          peakDelta: 0,
+          startedAtTop: atTop(),
+          consumed: false,
+          upward: 0,
+        };
       }
-      wheelGesture.lastEvent = event.timeStamp;
+      if (delta >= 2) wheelGesture.lastEvent = event.timeStamp;
+      wheelGesture.previousDelta = delta;
+      wheelGesture.peakDelta = Math.max(wheelGesture.peakDelta, delta);
 
       if (transitioning() || wheelGesture.consumed) {
-        wheelGesture.consumed = true;
         event.preventDefault();
         return;
       }
       if (phase === "opening") {
         event.preventDefault();
-        if (event.deltaY > 0) {
+        if (event.deltaY > 0 && delta >= 2) {
           wheelGesture.consumed = true;
           transition("profile");
         }
       } else if (phase === "profile" && wheelGesture.startedAtTop && atTop() && event.deltaY < 0) {
         event.preventDefault();
-        wheelGesture.upward += event.deltaMode === 0 ? -event.deltaY : returnThreshold;
+        wheelGesture.upward += delta;
         if (wheelGesture.upward >= returnThreshold) {
           wheelGesture.consumed = true;
           transition("opening");
@@ -151,14 +176,13 @@ export default function HomeHero() {
     function touchStart(event: TouchEvent) {
       const point = event.touches[0];
       touch = event.touches.length === 1 && point
-        ? { x: point.clientX, y: point.clientY, startedAtTop: atTop(), consumed: transitioning() }
+        ? { x: point.clientX, y: point.clientY, startedAtTop: atTop(), consumed: false }
         : null;
     }
 
     function touchMove(event: TouchEvent) {
       if (preference.matches || !touch || event.touches.length !== 1) return;
       if (transitioning() || touch.consumed) {
-        touch.consumed = true;
         event.preventDefault();
         return;
       }
