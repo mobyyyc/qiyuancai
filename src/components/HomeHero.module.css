@@ -1,0 +1,199 @@
+.hero {
+  position: relative;
+  isolation: isolate;
+}
+
+.hero :global(.intro) h1 {
+  width: max-content;
+  max-width: 100%;
+}
+
+.rain,
+.opening,
+.movingTitle {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :global(html):has(.hero) {
+    scrollbar-gutter: stable;
+  }
+
+  :global(html):has(.hero:is([data-phase="opening"], [data-phase="entering"], [data-phase="returning"])) {
+    overflow-y: hidden;
+    overscroll-behavior-y: none;
+  }
+
+  .hero {
+    overflow: clip;
+  }
+
+  .opening {
+    position: absolute;
+    z-index: 1;
+    inset: 0 0 auto;
+    height: 100svh;
+    display: grid;
+    place-items: center;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  .typedTitle,
+  .movingTitle {
+    color: var(--ink);
+    font: 400 clamp(3.5rem, min(19vw, 31svh), 10rem) / 1 var(--serif);
+    letter-spacing: -0.045em;
+    white-space: pre;
+  }
+
+  .typedTitle > span {
+    animation: type-letter 1ms steps(1, end) both;
+  }
+
+  .movingTitle {
+    position: absolute;
+    z-index: 1;
+    left: 50%;
+    top: 50%;
+    translate: -50% -50%;
+    pointer-events: none;
+  }
+
+  .cue {
+    position: absolute;
+    bottom: max(1.75rem, env(safe-area-inset-bottom));
+    left: 50%;
+    translate: -50% 0;
+    display: grid;
+    justify-items: center;
+    gap: 0.45rem;
+    padding: 0.5rem 0.75rem 0.75rem;
+    color: var(--muted);
+    font-size: 0.8125rem;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .cue:hover {
+    color: var(--link);
+  }
+
+  .chevron {
+    width: 0.6rem;
+    height: 0.6rem;
+    border-right: 1px solid;
+    border-bottom: 1px solid;
+    transform: rotate(45deg);
+  }
+
+  .rain {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    display: flex;
+    justify-content: space-around;
+    gap: 0.5rem;
+    overflow: clip;
+    color: var(--link);
+    opacity: 0.095;
+    mask-image: radial-gradient(ellipse at center, transparent 7%, #000 56%, transparent 100%);
+    pointer-events: none;
+    transition: opacity 450ms ease;
+  }
+
+  .column {
+    display: grid;
+    grid-auto-rows: 1.5em;
+    flex: 0 0 3ch;
+    justify-items: center;
+    height: max-content;
+    margin-top: 8svh;
+    font: 0.6875rem / 1.5 ui-monospace, Menlo, monospace;
+    mask-image: linear-gradient(transparent 5%, #000 46%, #000 82%, transparent);
+    opacity: 0.62;
+  }
+
+  .column:nth-child(3n + 1) { margin-top: -5svh; opacity: 0.88; }
+  .column:nth-child(3n + 2) { margin-top: 44svh; opacity: 0.76; }
+  .column:nth-child(4n) { margin-top: 26svh; }
+  .column:nth-child(2n) { font-size: 0.75rem; }
+  .column > span:nth-child(4n) { opacity: 0.36; }
+  .column > span:nth-child(7n) { font-weight: 700; }
+
+  :global(:root:not(:has(:target:not(#intro)))) .hero[data-phase="initial"],
+  .hero[data-phase="opening"] {
+    min-height: 100svh;
+  }
+
+  :global(:root:not(:has(:target:not(#intro)))) .hero[data-phase="initial"] .opening,
+  .hero[data-phase="opening"] .opening {
+    visibility: visible;
+  }
+
+  :global(:root:not(:has(:target:not(#intro)))) .hero[data-phase="initial"] .cue,
+  .hero[data-phase="opening"] .cue {
+    pointer-events: auto;
+  }
+
+  :global(:root:not(:has(:target:not(#intro)))) .hero[data-phase="initial"] :global(.intro) h1,
+  .hero:is([data-phase="opening"], [data-phase="entering"], [data-phase="returning"]) :global(.intro) h1 {
+    opacity: 0;
+  }
+
+  :global(:root:not(:has(:target:not(#intro)))) .hero[data-phase="initial"] :global(.intro) :is(p, a),
+  .hero[data-phase="opening"] :global(.intro) :is(p, a),
+  .hero[data-phase="returning"] :global(.intro) a {
+    visibility: hidden;
+  }
+
+  .hero:is([data-phase="entering"], [data-phase="returning"]) .movingTitle {
+    display: block;
+  }
+
+  .hero:is([data-phase="initial"], [data-phase="opening"], [data-phase="returning"]) .rain {
+    opacity: 0.28;
+  }
+
+  .hero:is([data-phase="initial"], [data-phase="opening"]) .column {
+    animation: fall 4.2s linear both;
+  }
+
+  .hero:is([data-phase="initial"], [data-phase="opening"]) .column:nth-child(2n) {
+    animation-duration: 3.7s;
+  }
+
+  .hero:is([data-phase="initial"], [data-phase="opening"]) .column:nth-child(3n) {
+    animation-delay: 0.45s;
+    animation-duration: 3.4s;
+  }
+
+  .hero[data-replayed] .typedTitle > span {
+    animation: none;
+  }
+
+  .hero:is([data-phase="initial"], [data-phase="opening"]) .chevron {
+    animation: nudge 1.6s 0.65s 2 ease-in-out;
+  }
+
+  @media (max-width: 34rem) {
+    .column:nth-child(2n) {
+      display: none;
+    }
+  }
+}
+
+@keyframes type-letter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes fall {
+  from { transform: translateY(-3rem); }
+  to { transform: translateY(1.5rem); }
+}
+
+@keyframes nudge {
+  0%, 70%, 100% { translate: 0 0; }
+  35% { translate: 0 0.25rem; }
+}
