@@ -96,12 +96,14 @@ export default function HomeHero() {
       if (phase !== (enter ? "opening" : "profile")) return;
 
       const bounds = heading!.getBoundingClientRect();
+      const cover = stage!.getBoundingClientRect();
       const largeFont = parseFloat(getComputedStyle(moving!).fontSize);
       const smallFont = parseFloat(getComputedStyle(heading!).fontSize);
-      const centered = { transform: `translate(${stage!.offsetWidth / 2}px, ${stage!.offsetHeight / 2}px) scale(1)` };
-      const inline = {
-        transform: `translate(${bounds.left + bounds.width / 2}px, ${bounds.top + bounds.height / 2}px) scale(${smallFont / largeFont})`,
-      };
+      // Position the animated copy relative to its destination so both scroll together.
+      const centerX = cover.left + cover.width / 2 - (bounds.left + bounds.width / 2);
+      const centerY = cover.top + cover.height / 2 - (bounds.top + bounds.height / 2);
+      const centered = { transform: `translate(${centerX}px, ${centerY}px) scale(1)` };
+      const inline = { transform: `scale(${smallFont / largeFont})` };
       const timing = {
         duration: motionDuration,
         easing: "cubic-bezier(0.65, 0, 0.35, 1)",
@@ -117,8 +119,8 @@ export default function HomeHero() {
         stage!.animate(enter ? fadeOut : fadeIn, timing),
       ];
       animations[0].onfinish = () => {
-        settle(next);
-        if (focusHeading) heading!.focus({ preventScroll: true });
+        settle(phase === "returning" ? "opening" : "profile");
+        if (focusHeading && atTop()) heading!.focus({ preventScroll: true });
       };
     }
 
@@ -162,7 +164,6 @@ export default function HomeHero() {
           const takingOver = direction > 0;
           if (takingOver) event.preventDefault();
           releaseWheelTail();
-          if (phase === "entering") settle("profile");
           if (takingOver) {
             const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1;
             window.scrollBy({ top: event.deltaY * unit, behavior: "instant" });
@@ -196,7 +197,6 @@ export default function HomeHero() {
         touch = null;
         return;
       }
-      if (phase === "entering") skipOpening();
       touch = { x: point.clientX, y: point.clientY, startedAtTop: atTop(), handled: false };
     }
 
@@ -261,18 +261,19 @@ export default function HomeHero() {
       if (atTop()) return;
       wheelGesture.startedAtTop = false;
       if (touch) touch.startedAtTop = false;
-      skipOpening();
+      if (phase === "opening") skipOpening();
+      else if (phase === "returning") {
+        // If reading resumes mid-return, continue back toward the profile from this frame.
+        setPhase("entering");
+        for (const animation of animations) animation.reverse();
+      }
+      if (ignoreDownwardTail) releaseWheelTail();
     }
 
     function checkPreference() {
       touch = null;
       if (preference.matches) skipOpening();
       updateWheelListener();
-    }
-
-    function resize() {
-      if (phase === "entering") settle("profile");
-      else if (phase === "returning") settle("opening");
     }
 
     const deepLink = location.hash && location.hash !== "#intro";
@@ -285,7 +286,6 @@ export default function HomeHero() {
     window.addEventListener("hashchange", followAnchor);
     window.addEventListener("click", prepareAnchor, true);
     window.addEventListener("scroll", checkPosition, { passive: true });
-    window.addEventListener("resize", resize);
     preference.addEventListener("change", checkPreference);
     link.addEventListener("click", activateCue);
 
@@ -299,7 +299,6 @@ export default function HomeHero() {
       window.removeEventListener("hashchange", followAnchor);
       window.removeEventListener("click", prepareAnchor, true);
       window.removeEventListener("scroll", checkPosition);
-      window.removeEventListener("resize", resize);
       preference.removeEventListener("change", checkPreference);
       link.removeEventListener("click", activateCue);
     };
@@ -322,10 +321,12 @@ export default function HomeHero() {
           <span className={styles.chevron} aria-hidden="true" />
         </a>
       </div>
-      <span className={styles.movingTitle} aria-hidden="true" ref={movingTitle}>{name}</span>
       <div className="intro" id="profile">
         <div>
-          <h1 tabIndex={-1} ref={title}>{name}</h1>
+          <h1 tabIndex={-1} ref={title}>
+            <span className={styles.titleText}>{name}</span>
+            <span className={styles.movingTitle} aria-hidden="true" ref={movingTitle}>{name}</span>
+          </h1>
           <p className="intro-study">
             Computer Science, Artificial Intelligence Specialization
             <br />

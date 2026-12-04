@@ -4,6 +4,7 @@
 }
 
 .hero :global(.intro) h1 {
+  position: relative;
   width: max-content;
   max-width: 100%;
 }
@@ -46,10 +47,11 @@
   }
 
   .movingTitle {
-    position: fixed;
+    position: absolute;
     z-index: 3;
-    left: 0;
-    top: 0;
+    left: 50%;
+    top: 50%;
+    width: max-content;
     translate: -50% -50%;
     pointer-events: none;
   }
@@ -134,13 +136,10 @@
     touch-action: pan-x pinch-zoom;
   }
 
-  .hero:is([data-phase="entering"], [data-phase="returning"]) :is(.typedTitle, .cue),
-  .hero:is([data-phase="entering"], [data-phase="returning"]) :global(.intro) h1 {
-    visibility: hidden;
-  }
-
-  .hero:is([data-phase="entering"], [data-phase="returning"]) .movingTitle {
-    display: block;
+  .hero:is([data-phase="entering"], [data-phase="returning"]) {
+    :is(.typedTitle, .cue) { visibility: hidden; }
+    .titleText { opacity: 0; }
+    .movingTitle { display: block; }
   }
 
   .hero:not([data-phase="profile"]) .openingRain .column {
