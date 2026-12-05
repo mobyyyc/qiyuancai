@@ -3,9 +3,10 @@ import { fieldShader, inkShader, vertexShader } from "./shaders";
 export type Point = readonly [number, number];
 export type Triple = readonly [number, number, number];
 export type Oval = readonly [centerX: number, centerY: number, radiusX: number, radiusY: number];
+export type Pull = readonly [x: number, y: number, strength: number, corner: number];
 
 type Layout = {
-  // Each region is [centerX, centerY, radiusX, radiusY] in viewport coordinates.
+  // Corner origins and how far the ink reaches horizontally and vertically.
   upper: Oval;
   lower: Oval;
   density: Point;
@@ -18,37 +19,39 @@ export type DitherSettings = {
   narrow: Layout;
   ink: { sage: Triple; warm: Triple; opacity: number };
   wave: { speed: number; frequency: number; amplitude: number; contrast: number };
-  // Inner and outer distances in each region's normalized ellipse.
+  // Inner and outer distances along each corner's diagonal.
   falloff: Point;
   // Minimum clear width and height as fractions of the opening viewport.
   titleSafe: Point;
   typeFeather: number;
   // Radius in viewport heights and local increase in tone.
   reveal: Point;
+  tension: number;
   introSeconds: number;
 };
 
 export const defaultSettings: DitherSettings = {
   wide: {
-    upper: [0.035, 0.075, 0.43, 0.42],
-    lower: [0.97, 0.96, 0.59, 0.57],
+    upper: [0.015, 0.018, 0.73, 0.60],
+    lower: [0.985, 0.983, 0.91, 0.77],
     density: [0.72, 1],
     pixelSize: 2.4,
     maxDpr: 1.4,
   },
   narrow: {
-    upper: [0.035, 0.075, 0.52, 0.28],
-    lower: [0.98, 0.95, 0.73, 0.35],
-    density: [0.43, 0.72],
+    upper: [0.015, 0.014, 0.84, 0.43],
+    lower: [0.986, 0.986, 1.04, 0.57],
+    density: [0.45, 0.82],
     pixelSize: 2.15,
     maxDpr: 1.2,
   },
   ink: { sage: [104 / 255, 108 / 255, 94 / 255], warm: [119 / 255, 111 / 255, 98 / 255], opacity: 0.51 },
   wave: { speed: 0.046, frequency: 2.7, amplitude: 0.32, contrast: 1.2 },
-  falloff: [0.26, 1.07],
+  falloff: [0.32, 1.12],
   titleSafe: [0.65, 0.35],
   typeFeather: 0.105,
-  reveal: [0.19, 0.13],
+  reveal: [0.216, 0.235],
+  tension: 0.48,
   introSeconds: 1.5,
 };
 
@@ -148,6 +151,7 @@ export function createDitherRenderer(canvas: HTMLCanvasElement, settings: Dither
   gl.uniform1f(field.uniforms.uContrast, wave.contrast);
   gl.uniform2f(field.uniforms.uFalloff, ...settings.falloff);
   gl.uniform2f(field.uniforms.uReveal, ...settings.reveal);
+  gl.uniform1f(field.uniforms.uTension, settings.tension);
 
   gl.useProgram(ink.handle);
   gl.uniform3f(ink.uniforms.uSageInk, ...settings.ink.sage);
@@ -189,7 +193,7 @@ export function createDitherRenderer(canvas: HTMLCanvasElement, settings: Dither
       gl.uniform1f(ink.uniforms.uCell, layout.pixelSize * ratio);
       return true;
     },
-    draw(time: number, pointer: Triple) {
+    draw(time: number, pointer: Triple, pull: Pull) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, buffer);
       gl.viewport(0, 0, fieldWidth, fieldHeight);
       gl.useProgram(field.handle);
@@ -197,6 +201,7 @@ export function createDitherRenderer(canvas: HTMLCanvasElement, settings: Dither
       const progress = Math.min(1, time / settings.introSeconds);
       gl.uniform1f(field.uniforms.uIntro, progress * progress * (3 - 2 * progress));
       gl.uniform3f(field.uniforms.uPointer, ...pointer);
+      gl.uniform4f(field.uniforms.uPull, ...pull);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);

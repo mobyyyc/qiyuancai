@@ -41,6 +41,8 @@ uniform vec2 uFalloff;
 uniform vec2 uDensity;
 uniform vec3 uPointer;
 uniform vec2 uReveal;
+uniform vec4 uPull;
+uniform float uTension;
 uniform float uIntro;
 out vec4 outColor;
 
@@ -98,14 +100,36 @@ float pattern(vec2 p) {
   return fbm(p + fbm(p2));
 }
 
-float imprint(vec2 uv, vec4 region, float slant, float seed) {
-  vec2 offset = (uv - region.xy) / region.zw;
-  offset.x += slant * offset.y;
-  float distanceToRegion = length(offset);
-  if (distanceToRegion > uFalloff.y + 0.2) return 0.0;
-  vec2 landscape = uv * vec2(7.0, 5.0) + seed;
-  float irregularity = 0.16 * cnoise(landscape) + 0.05 * cnoise(landscape * 2.35);
-  return 1.0 - smoothstep(uFalloff.x, uFalloff.y, distanceToRegion + irregularity);
+float deformation(vec2 uv, vec4 region, float direction, float tension) {
+  if (abs(tension) < 0.001 || uPull.w != direction) return 0.0;
+
+  vec2 normal = normalize(1.0 / (region.zw * vec2(uAspect, 1.0))) * direction;
+  vec2 tangent = vec2(-normal.y, normal.x);
+  vec2 offset = (uv - uPull.xy) * vec2(uAspect, 1.0);
+  float across = dot(offset, tangent);
+  float along = dot(offset, normal);
+  // A narrow stretch joins the rounded lobe to the original ink field.
+  vec2 neck = vec2(across / 0.050, (along + 0.045) / 0.096);
+  vec2 drop = vec2(across / 0.048, (along - 0.028) / 0.058);
+  return tension * max(0.65 * exp(-dot(neck, neck)), exp(-dot(drop, drop)));
+}
+
+float imprint(vec2 uv, vec4 region, float direction, float seed, float tension) {
+  vec2 offset = max(vec2(0.0), (uv - region.xy) * direction / region.zw);
+  float diagonal = offset.x + offset.y + 0.32 * offset.x * offset.y;
+  float pull = deformation(uv, region, direction, tension);
+  if (diagonal - pull > uFalloff.y + 0.28) return 0.0;
+
+  vec2 landscape = uv * vec2(7.0, 6.0) + seed;
+  float erosion = 0.18 * cnoise(landscape) + 0.077 * cnoise(landscape * 2.25);
+  return 1.0 - smoothstep(uFalloff.x, uFalloff.y, diagonal + erosion - pull);
+}
+
+float screenFeather(vec2 uv) {
+  vec2 edge = min(uv, 1.0 - uv) * vec2(uAspect, 1.0);
+  vec2 depth = vec2(0.052, 0.057) + 0.018 * sin(uv.yx * vec2(21.0, 19.0) + vec2(1.3, 3.8));
+  depth.x *= mix(0.58, 1.0, smoothstep(0.42, 1.1, uAspect));
+  return smoothstep(0.0, depth.x, edge.x) * smoothstep(0.0, depth.y, edge.y);
 }
 
 void main() {
@@ -116,12 +140,13 @@ void main() {
     outColor = vec4(0.0);
     return;
   }
-  float upper = imprint(uv, uUpper, -0.38, 9.2) * uDensity.x;
-  float lower = imprint(uv, uLower, -0.65, 3.7) * uDensity.y;
+  float tension = uPull.z * uTension * clearOfType(uPull.xy);
+  float upper = imprint(uv, uUpper, 1.0, 9.2, tension) * uDensity.x;
+  float lower = imprint(uv, uLower, -1.0, 3.7, tension) * uDensity.y;
   // Sweep the lower field away from the cue before it reaches the bottom edge.
   float sweep = uv.x + (0.94 - uv.y) * 0.30 + 0.045 * sin(uv.y * 9.0);
   lower *= mix(1.0, smoothstep(0.45, 0.83, sweep), smoothstep(0.64, 0.99, uv.y));
-  float envelope = max(upper, lower) * clearance * uIntro;
+  float envelope = max(upper, lower) * clearance * screenFeather(uv) * uIntro;
   if (envelope <= 0.001) {
     outColor = vec4(0.0);
     return;
