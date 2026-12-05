@@ -82,26 +82,33 @@ float cnoise(vec2 P) {
   return 2.3 * mix(nx.x, nx.y, fadeXY.y);
 }
 
-// Project closely spaced folds onto one diagonal surface. A second wave bends
-// the folds and changes their spacing, so the corners show different sections.
-float flow(vec2 p) {
-  vec2 direction = normalize(vec2(1.0, 0.60));
-  vec2 across = vec2(-direction.y, direction.x);
-  float travel = uTime * uWaveSpeed;
-  float along = dot(p, direction);
-  float cross = dot(p, across);
-  float bend = uWaveAmplitude * (
-    0.66 * sin(along * 3.8 + cross * 1.85 - travel * 0.54)
-    + 0.34 * sin(along * 6.1 - cross * 2.1 + travel * 0.36)
+float deposit(vec2 point, vec2 center, vec2 direction, vec2 radius) {
+  vec2 axis = normalize(direction);
+  vec2 delta = point - center;
+  vec2 arc = vec2(dot(delta, axis), dot(delta, vec2(-axis.y, axis.x))) / radius;
+  return 1.0 - smoothstep(0.15, 1.2, length(arc));
+}
+
+// Broad, overlapping ink washes share a slow deformation. Open pockets in the
+// washes give each corner its own silhouette without repeated bands.
+float flow(vec2 uv) {
+  float phase = uTime * uWaveSpeed;
+  vec2 bend = vec2(
+    sin(uv.y * uWaveFrequency * 2.0 + phase * 0.8),
+    cos(uv.x * uWaveFrequency * 2.6 - phase * 0.59)
   );
-  float depth = 0.50 + 0.50 * cos(along * uWaveFrequency * 2.45 - cross * 3.7 - travel * 0.57);
-  float projected = cross + bend + 0.14 * along * along;
-  float phase = projected * (27.0 + 9.0 * depth) + along * 2.8 - travel * 2.2;
-  float fold = 0.50 + 0.50 * cos(phase);
-  float ridge = pow(fold, 3.5);
-  float shoulder = pow(0.50 + 0.50 * cos(phase - 0.95), 2.1);
-  float light = 0.50 + 0.50 * sin(along * 3.5 + cross * 2.3 + 1.0 - travel * 0.34);
-  return 0.16 + 0.14 * fold + (0.37 + 0.22 * light) * ridge + 0.14 * shoulder;
+  vec2 p = uv + bend * uWaveAmplitude * 0.16;
+  float upper = deposit(p, vec2(0.105, 0.205), vec2(0.29, 0.96), vec2(0.32, 0.112));
+  float shoulder = deposit(p, vec2(0.235, 0.107), vec2(0.96, 0.29), vec2(0.25, 0.100));
+  float upperPocket = deposit(p, vec2(0.205, 0.218), vec2(0.83, -0.55), vec2(0.163, 0.115));
+
+  float lower = deposit(p, vec2(0.830, 0.840), vec2(0.92, 0.39), vec2(0.34, 0.135));
+  float tail = deposit(p, vec2(0.927, 0.707), vec2(0.57, 0.82), vec2(0.235, 0.108));
+  float lowerPocket = deposit(p, vec2(0.898, 0.774), vec2(0.46, 0.88), vec2(0.143, 0.099));
+
+  float sage = (upper + shoulder * (1.0 - upper) * 0.82) * (1.0 - 0.68 * upperPocket);
+  float stone = (lower + tail * (1.0 - lower) * 0.73) * (1.0 - 0.78 * lowerPocket);
+  return 0.19 + 0.66 * max(sage, stone);
 }
 
 float imprint(vec2 uv, vec4 region, float direction, float seed) {
@@ -139,8 +146,7 @@ void main() {
     return;
   }
 
-  vec2 p = (uv - 0.5) * vec2(uAspect, 1.0);
-  float tone = (flow(p) - 0.5) * uContrast + 0.5;
+  float tone = (flow(uv) - 0.5) * uContrast + 0.5;
 
   vec2 pointerDelta = (uv - uPointer.xy) * vec2(uAspect, 1.0);
   float reveal = (1.0 - smoothstep(0.015, uReveal.x, length(pointerDelta)))
