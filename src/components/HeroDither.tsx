@@ -28,17 +28,6 @@ function clearArea(bounds: DOMRect, stage: DOMRect, padding: Point, minimum: Poi
   ];
 }
 
-function edgeWeight(x: number, y: number, region: Oval, direction: number, outer: number) {
-  const dx = Math.max(0, (x - region[0]) * direction / region[2]);
-  const dy = Math.max(0, (y - region[1]) * direction / region[3]);
-  const position = (dx + dy + 0.32 * dx * dy - outer * 0.88) / 0.32;
-  return Math.max(0, 1 - position * position) ** 2;
-}
-
-function withinClearArea(x: number, y: number, oval: Oval) {
-  return Math.hypot((x - oval[0]) / oval[2], (y - oval[1]) / oval[3]) < 1.08;
-}
-
 export default function HeroDither({ title, period, cue, settings = defaultSettings }: Props) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -63,13 +52,8 @@ export default function HeroDither({ title, period, cue, settings = defaultSetti
     let unavailable = false;
     let contextLost = false;
     let bounds = stage.getBoundingClientRect();
-    let clearAreas: Oval[] = [];
     let pointer: [number, number, number] = [0.5, 0.5, 0];
     let destination: [number, number, number] = [0.5, 0.5, 0];
-    const pull: [number, number, number, number] = [0.5, 0.5, 0, 1];
-    let pullVelocity = 0;
-    let pullWeight = 0;
-    let pullCorner = 1;
 
     function active() {
       const phase = hero!.dataset.phase;
@@ -83,9 +67,6 @@ export default function HeroDither({ title, period, cue, settings = defaultSetti
       lastDraw = 0;
       destination[2] = 0;
       pointer[2] = 0;
-      pull[2] = 0;
-      pullWeight = 0;
-      pullVelocity = 0;
     }
 
     function schedule() {
@@ -108,7 +89,6 @@ export default function HeroDither({ title, period, cue, settings = defaultSetti
       const titlePadding = narrow ? 13 : 26;
       const titleClear = clearArea(titleBounds, bounds, [titlePadding, 24], settings.titleSafe, dot!.getBoundingClientRect().right);
       const cueClear = clearArea(hint!.getBoundingClientRect(), bounds, [20, 16], [0, 0]);
-      clearAreas = [titleClear, cueClear];
       return renderer!.resize({ width, height, layout: narrow ? settings.narrow : settings.wide, titleClear, cueClear });
     }
 
@@ -140,23 +120,7 @@ export default function HeroDither({ title, period, cue, settings = defaultSetti
         pointer[1] + (destination[1] - pointer[1]) * blend,
         pointer[2] + (destination[2] - pointer[2]) * blend,
       ];
-      if (pullWeight > 0) {
-        if (pull[3] !== pullCorner || (Math.abs(pull[2]) < 0.01 && Math.abs(pullVelocity) < 0.01)) {
-          pull[0] = destination[0];
-          pull[1] = destination[1];
-          pull[2] = 0;
-          pull[3] = pullCorner;
-          pullVelocity = 0;
-        }
-        const follow = 1 - Math.exp(-elapsed / 0.085);
-        pull[0] += (destination[0] - pull[0]) * follow;
-        pull[1] += (destination[1] - pull[1]) * follow;
-      }
-      // Keep the displaced edge anchored while the damped spring settles.
-      const step = Math.min(elapsed, 0.05);
-      pullVelocity = (pullVelocity + (pullWeight - pull[2]) * 164 * step) * Math.exp(-10 * step);
-      pull[2] += pullVelocity * step;
-      renderer.draw(time, pointer, pull);
+      renderer.draw(time, pointer);
       if (!canvas!.hasAttribute("data-ready")) {
         canvas!.dataset.ready = "";
         delete surface!.dataset.fallback;
@@ -169,25 +133,15 @@ export default function HeroDither({ title, period, cue, settings = defaultSetti
       const x = (event.clientX - bounds.left) / bounds.width;
       const y = (event.clientY - bounds.top) / bounds.height;
       if (x < 0 || x > 1 || y < 0 || y > 1) {
-        clearPointer();
+        destination[2] = 0;
         return;
       }
       if (pointer[2] < 0.01) pointer = [x, y, 0];
       destination = [x, y, 1];
-      if (clearAreas.some((oval) => withinClearArea(x, y, oval))) {
-        pullWeight = 0;
-        return;
-      }
-      const layout = bounds.width < 640 ? settings.narrow : settings.wide;
-      const upper = edgeWeight(x, y, layout.upper, 1, settings.falloff[1]);
-      const lower = edgeWeight(x, y, layout.lower, -1, settings.falloff[1]);
-      pullWeight = Math.max(upper, lower);
-      pullCorner = upper >= lower ? 1 : -1;
     }
 
     function clearPointer() {
       destination[2] = 0;
-      pullWeight = 0;
     }
 
     function loseContext(event: Event) {

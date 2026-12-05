@@ -41,8 +41,6 @@ uniform vec2 uFalloff;
 uniform vec2 uDensity;
 uniform vec3 uPointer;
 uniform vec2 uReveal;
-uniform vec4 uPull;
-uniform float uTension;
 uniform float uIntro;
 out vec4 outColor;
 
@@ -84,45 +82,26 @@ float cnoise(vec2 P) {
   return 2.3 * mix(nx.x, nx.y, fadeXY.y);
 }
 
-float fbm(vec2 p) {
-  float value = 0.0;
-  float amp = 1.0;
-  for (int i = 0; i < 4; i++) {
-    value += amp * abs(cnoise(p));
-    p *= uWaveFrequency;
-    amp *= uWaveAmplitude;
-  }
-  return value;
+// One field spans both corners. The phase advances along the diagonal while
+// the neighboring bands bend together on a much larger scale than the dots.
+float flow(vec2 p) {
+  vec2 direction = normalize(vec2(1.0, 0.60));
+  vec2 across = vec2(-direction.y, direction.x);
+  float travel = uTime * uWaveSpeed;
+  float along = dot(p, direction);
+  float cross = dot(p, across);
+  float curl = cnoise(vec2(along * uWaveFrequency - travel * 0.42, cross * 1.2 + 2.4));
+  float bend = uWaveAmplitude * (0.62 * curl + 0.38 * sin(along * 3.1 - travel * 0.8));
+  float phase = (cross + bend) * 17.5 + along * 2.4 - travel * 1.9;
+  return 0.49 + 0.29 * cos(phase) + 0.09 * cos(phase * 0.52 + 1.2);
 }
 
-float pattern(vec2 p) {
-  vec2 p2 = p - uTime * uWaveSpeed;
-  return fbm(p + fbm(p2));
-}
-
-float deformation(vec2 uv, vec4 region, float direction, float tension) {
-  if (abs(tension) < 0.001 || uPull.w != direction) return 0.0;
-
-  vec2 normal = normalize(1.0 / (region.zw * vec2(uAspect, 1.0))) * direction;
-  vec2 tangent = vec2(-normal.y, normal.x);
-  vec2 offset = (uv - uPull.xy) * vec2(uAspect, 1.0);
-  float across = dot(offset, tangent);
-  float along = dot(offset, normal);
-  // A narrow stretch joins the rounded lobe to the original ink field.
-  vec2 neck = vec2(across / 0.050, (along + 0.045) / 0.096);
-  vec2 drop = vec2(across / 0.048, (along - 0.028) / 0.058);
-  return tension * max(0.65 * exp(-dot(neck, neck)), exp(-dot(drop, drop)));
-}
-
-float imprint(vec2 uv, vec4 region, float direction, float seed, float tension) {
+float imprint(vec2 uv, vec4 region, float direction, float seed) {
   vec2 offset = max(vec2(0.0), (uv - region.xy) * direction / region.zw);
   float diagonal = offset.x + offset.y + 0.32 * offset.x * offset.y;
-  float pull = deformation(uv, region, direction, tension);
-  if (diagonal - pull > uFalloff.y + 0.28) return 0.0;
-
-  vec2 landscape = uv * vec2(7.0, 6.0) + seed;
-  float erosion = 0.18 * cnoise(landscape) + 0.077 * cnoise(landscape * 2.25);
-  return 1.0 - smoothstep(uFalloff.x, uFalloff.y, diagonal + erosion - pull);
+  if (diagonal > uFalloff.y + 0.12) return 0.0;
+  float erosion = 0.06 * cnoise(uv * vec2(3.4, 3.1) + seed);
+  return 1.0 - smoothstep(uFalloff.x, uFalloff.y, diagonal + erosion);
 }
 
 float screenFeather(vec2 uv) {
@@ -140,9 +119,9 @@ void main() {
     outColor = vec4(0.0);
     return;
   }
-  float tension = uPull.z * uTension * clearOfType(uPull.xy);
-  float upper = imprint(uv, uUpper, 1.0, 9.2, tension) * uDensity.x;
-  float lower = imprint(uv, uLower, -1.0, 3.7, tension) * uDensity.y;
+  float upper = imprint(uv, uUpper, 1.0, 9.2) * uDensity.x;
+  upper *= 1.0 - smoothstep(0.51, 0.69, uv.y);
+  float lower = imprint(uv, uLower, -1.0, 3.7) * uDensity.y;
   // Sweep the lower field away from the cue before it reaches the bottom edge.
   float sweep = uv.x + (0.94 - uv.y) * 0.30 + 0.045 * sin(uv.y * 9.0);
   lower *= mix(1.0, smoothstep(0.45, 0.83, sweep), smoothstep(0.64, 0.99, uv.y));
@@ -153,14 +132,12 @@ void main() {
   }
 
   vec2 p = (uv - 0.5) * vec2(uAspect, 1.0);
-  float terrain = pattern(p * vec2(1.65, 1.85) + vec2(1.37, 2.24));
-  float strata = 0.5 + 0.5 * cos(6.2831853 * (terrain * 1.65 + p.y * 1.12 - p.x * 0.24));
-  float tone = (mix(terrain, strata, 0.29) - 0.5) * uContrast + 0.5;
+  float tone = (flow(p) - 0.5) * uContrast + 0.5;
 
   vec2 pointerDelta = (uv - uPointer.xy) * vec2(uAspect, 1.0);
   float reveal = (1.0 - smoothstep(0.015, uReveal.x, length(pointerDelta)))
     * uPointer.z * clearOfType(uPointer.xy);
-  float coverage = envelope * (0.09 + 0.77 * smoothstep(0.12, 0.88, tone + reveal * uReveal.y));
+  float coverage = envelope * (0.075 + 0.57 * smoothstep(0.10, 0.90, tone + reveal * uReveal.y));
   outColor = vec4(coverage, lower / max(upper + lower, 0.001), 0.0, 1.0);
 }
 `;
@@ -192,16 +169,14 @@ void main() {
   }
 
   vec2 grid = gl_FragCoord.xy / uCell;
-  vec2 printed = mix(grid, floor(grid) + 0.5, 0.23);
+  vec2 printed = mix(grid, floor(grid) + 0.5, 0.14);
   vec2 screen = halftoneScreen(printed);
-  float grain = fract(sin(dot(floor(screen), vec2(127.1, 311.7))) * 43758.5453);
-  float scatter = 1.0 - smoothstep(0.09, 0.38, field.r);
-  float coverage = field.r * mix(1.0, mix(0.38, 1.65, grain), scatter);
-  float radius = sqrt(coverage) * 0.74;
-  float antialias = 0.06;
+  float coverage = field.r;
+  float radius = min(0.48, sqrt(coverage) * 0.64);
+  float antialias = 0.083;
   float distanceToDot = length(fract(screen) - 0.5) * 1.41421356;
   float dotShape = 1.0 - smoothstep(radius - antialias, radius + antialias, distanceToDot);
-  float alpha = dotShape * smoothstep(0.008, 0.18, coverage) * titleClearance * uInkOpacity;
+  float alpha = dotShape * smoothstep(0.005, 0.047, coverage) * titleClearance * uInkOpacity;
   vec3 ink = mix(uSageInk, uWarmInk, field.g);
   outColor = vec4(ink * alpha, alpha);
 }
