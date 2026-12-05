@@ -1,4 +1,4 @@
-// The ink field and Bayer screen are adapted from React Bits Dither by David Haz.
+// The wave field and rotated halftone screen are adapted from React Bits Dither by David Haz.
 // https://github.com/DavidHDev/react-bits/blob/c11eb578ae1c50f0cc04116554a4f23d58ccb24f/src/ts-default/Backgrounds/Dither/Dither.tsx
 // See LICENSE.md in this directory.
 export const vertexShader = `#version 300 es
@@ -98,12 +98,12 @@ float flow(vec2 uv) {
     cos(uv.x * uWaveFrequency * 2.6 - phase * 0.59)
   );
   vec2 p = uv + bend * uWaveAmplitude * 0.16;
-  float upper = deposit(p, vec2(0.105, 0.205), vec2(0.29, 0.96), vec2(0.32, 0.112));
-  float shoulder = deposit(p, vec2(0.235, 0.107), vec2(0.96, 0.29), vec2(0.25, 0.100));
+  float upper = deposit(p, vec2(0.105, 0.205), vec2(0.29, 0.96), vec2(0.35, 0.126));
+  float shoulder = deposit(p, vec2(0.235, 0.107), vec2(0.96, 0.29), vec2(0.27, 0.111));
   float upperPocket = deposit(p, vec2(0.205, 0.218), vec2(0.83, -0.55), vec2(0.163, 0.115));
 
-  float lower = deposit(p, vec2(0.830, 0.840), vec2(0.92, 0.39), vec2(0.34, 0.135));
-  float tail = deposit(p, vec2(0.927, 0.707), vec2(0.57, 0.82), vec2(0.235, 0.108));
+  float lower = deposit(p, vec2(0.830, 0.840), vec2(0.92, 0.39), vec2(0.37, 0.150));
+  float tail = deposit(p, vec2(0.927, 0.707), vec2(0.57, 0.82), vec2(0.250, 0.119));
   float lowerPocket = deposit(p, vec2(0.898, 0.774), vec2(0.46, 0.88), vec2(0.143, 0.099));
 
   float sage = (upper + shoulder * (1.0 - upper) * 0.82) * (1.0 - 0.68 * upperPocket);
@@ -121,7 +121,7 @@ float imprint(vec2 uv, vec4 region, float direction, float seed) {
 
 float screenFeather(vec2 uv) {
   vec2 edge = min(uv, 1.0 - uv) * vec2(uAspect, 1.0);
-  vec2 depth = vec2(0.052, 0.057) + 0.018 * sin(uv.yx * vec2(21.0, 19.0) + vec2(1.3, 3.8));
+  vec2 depth = vec2(0.065, 0.069) + 0.018 * sin(uv.yx * vec2(21.0, 19.0) + vec2(1.3, 3.8));
   depth.x *= mix(0.58, 1.0, smoothstep(0.42, 1.1, uAspect));
   return smoothstep(0.0, depth.x, edge.x) * smoothstep(0.0, depth.y, edge.y);
 }
@@ -169,32 +169,28 @@ out vec4 outColor;
 
 ${protection}
 
-const float bayer8[64] = float[64](
-   0.0, 48.0, 12.0, 60.0,  3.0, 51.0, 15.0, 63.0,
-  32.0, 16.0, 44.0, 28.0, 35.0, 19.0, 47.0, 31.0,
-   8.0, 56.0,  4.0, 52.0, 11.0, 59.0,  7.0, 55.0,
-  40.0, 24.0, 36.0, 20.0, 43.0, 27.0, 39.0, 23.0,
-   2.0, 50.0, 14.0, 62.0,  1.0, 49.0, 13.0, 61.0,
-  34.0, 18.0, 46.0, 30.0, 33.0, 17.0, 45.0, 29.0,
-  10.0, 58.0,  6.0, 54.0,  9.0, 57.0,  5.0, 53.0,
-  42.0, 26.0, 38.0, 22.0, 41.0, 25.0, 37.0, 21.0
-);
+vec2 halftoneScreen(vec2 cell) {
+  return vec2(cell.x + cell.y, cell.x - cell.y) * 0.70710678 / 4.0;
+}
 
 void main() {
   vec2 uv = gl_FragCoord.xy / uResolution;
-  vec2 cell = floor(gl_FragCoord.xy / uCell);
-  vec2 field = texture(uField, (cell + 0.5) * uCell / uResolution).rg;
+  vec2 field = texture(uField, uv).rg;
   float titleClearance = clearOfType(vec2(uv.x, 1.0 - uv.y));
   if (field.r <= 0.002 || titleClearance == 0.0) {
     outColor = vec4(0.0);
     return;
   }
 
-  ivec2 address = ivec2(mod(cell, 8.0));
-  float threshold = (bayer8[address.y * 8 + address.x] + 0.5) / 64.0;
-  // Ease each cell through its threshold as the ink density changes.
-  float pixel = smoothstep(threshold - 0.02, threshold + 0.02, field.r);
-  float alpha = pixel * smoothstep(0.005, 0.047, field.r) * titleClearance * uInkOpacity;
+  vec2 grid = gl_FragCoord.xy / uCell;
+  vec2 printed = mix(grid, floor(grid) + 0.5, 0.14);
+  vec2 screen = halftoneScreen(printed);
+  float coverage = field.r;
+  float radius = min(0.48, sqrt(coverage) * 0.64);
+  float antialias = 0.083;
+  float distanceToDot = length(fract(screen) - 0.5) * 1.41421356;
+  float dotShape = 1.0 - smoothstep(radius - antialias, radius + antialias, distanceToDot);
+  float alpha = dotShape * smoothstep(0.005, 0.047, coverage) * titleClearance * uInkOpacity;
   vec3 ink = mix(uSageInk, uWarmInk, field.g);
   outColor = vec4(ink * alpha, alpha);
 }

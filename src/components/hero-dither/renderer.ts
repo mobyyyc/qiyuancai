@@ -30,22 +30,22 @@ export type DitherSettings = {
 
 export const defaultSettings: DitherSettings = {
   wide: {
-    upper: [0.015, 0.018, 0.53, 0.79],
-    lower: [0.985, 0.983, 0.84, 0.72],
+    upper: [0.015, 0.018, 0.58, 0.85],
+    lower: [0.985, 0.983, 0.91, 0.78],
     density: [0.72, 0.85],
     pixelSize: 1.56,
     maxDpr: 1.4,
   },
   narrow: {
-    upper: [0.015, 0.014, 0.66, 0.47],
-    lower: [0.986, 0.986, 0.97, 0.56],
+    upper: [0.015, 0.014, 0.70, 0.50],
+    lower: [0.986, 0.986, 1.02, 0.60],
     density: [0.45, 0.82],
     pixelSize: 1.40,
     maxDpr: 1.2,
   },
   ink: { sage: [104 / 255, 108 / 255, 94 / 255], warm: [119 / 255, 111 / 255, 98 / 255], opacity: 0.56 },
   wave: { speed: 0.046, frequency: 1.65, amplitude: 0.26, contrast: 1.13 },
-  falloff: [0.32, 1.12],
+  falloff: [0.32, 1.19],
   titleSafe: [0.65, 0.35],
   typeFeather: 0.105,
   reveal: [0.19, 0.13],
