@@ -6,8 +6,6 @@ export type InkGlyph = {
   opacity: number;
 };
 
-type GlyphPose = InkGlyph & { velocityX: number; velocityY: number };
-
 export type InkTitle = {
   glyphs: InkGlyph[];
   font: string;
@@ -15,11 +13,28 @@ export type InkTitle = {
   right: number;
 };
 
-type Dot = { glyph: number; x: number; y: number; grain: number };
-type InkFrame = { poses: GlyphPose[]; radii: Float32Array };
+type Dot = {
+  glyph: number;
+  x: number;
+  y: number;
+  interior: boolean;
+  grain: number;
+  delay: number;
+  duration: number;
+  driftX: number;
+  driftY: number;
+  bend: number;
+};
+
+type Position = { x: number; y: number; size: number; opacity: number };
+type Particle = Position & { radius: number; velocityX: number; velocityY: number };
+type Route = Position & { delay: number; speed: number; bendX: number; bendY: number; scanX: number };
+type Surface = { title: InkTitle; radii: Float32Array };
+type Frame = { particles: Particle[]; surface: Surface | null };
 
 const solidRadius = 0.89;
-const dotRadius = 0.28;
+const dotRadius = 0.29;
+const scanStart = 0.71;
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const ease = (t: number) => t * t * (3 - 2 * t);
@@ -28,6 +43,54 @@ const over = (a: number, b: number, value: number) => ease(clamp((value - a) / (
 function noise(x: number, y: number, glyph: number) {
   const grain = Math.sin(x * 123.7 + y * 87.1 + glyph * 37.9) * 43758.5453;
   return grain - Math.floor(grain);
+}
+
+const directions = Array.from({ length: 8 }, (_, index) => {
+  const angle = index * Math.PI / 4;
+  return [Math.cos(angle), Math.sin(angle)] as const;
+});
+
+function makeDot(
+  glyph: number, x: number, y: number, size: number, origin: number, baseline: number,
+  column: number, row: number, alphaAt: (x: number, y: number) => number,
+): Dot {
+  const localX = (x - origin) / size;
+  const localY = (y - baseline) / size;
+  const interior = alphaAt(x, y) >= 88;
+  const grain = noise(column, row, glyph);
+  const variation = noise(column + 13, row - 19, glyph);
+  const wave = 0.5 + 0.5 * Math.sin(localX * 10 + localY * 7 + glyph * 1.62);
+  const delayed = 0.65 * wave + 0.35 * grain;
+  const duration = 0.39 + 0.18 * (0.6 * variation + 0.4 * wave);
+  const angle = variation * Math.PI * 2;
+  const drift = lerp(0.015, 0.037, grain);
+  let driftX = Math.cos(angle) * drift;
+  let driftY = Math.sin(angle) * drift;
+
+  // A subset of real ink samples drifts beyond its nearest contour.
+  if (interior && noise(column - 9, row + 7, glyph) < 0.23) {
+    let distance = size * 0.12;
+    let outward = directions[Math.floor(variation * directions.length)];
+    const increment = Math.max(1, size * 0.012);
+    for (const direction of directions) {
+      for (let at = increment; at < distance; at += increment) {
+        if (alphaAt(x + direction[0] * at, y + direction[1] * at) < 32) {
+          distance = at;
+          outward = direction;
+          break;
+        }
+      }
+    }
+    const detached = distance / size + lerp(0.026, 0.082, variation);
+    driftX = outward[0] * detached;
+    driftY = outward[1] * detached;
+  }
+
+  return {
+    glyph, x: localX, y: localY, interior, grain,
+    delay: 0.11 + 0.21 * delayed, duration, driftX, driftY,
+    bend: 0.165 * (0.7 * (wave * 2 - 1) + 0.3 * (variation * 2 - 1)),
+  };
 }
 
 function sampleDots(context: CanvasRenderingContext2D, title: InkTitle, step: number, size: number) {
@@ -46,6 +109,11 @@ function sampleDots(context: CanvasRenderingContext2D, title: InkTitle, step: nu
     context.font = `400 ${size}px ${title.font}`;
     context.fillText(character, origin, baseline);
     const pixels = context.getImageData(0, 0, width, height).data;
+    function alphaAt(x: number, y: number) {
+      const px = Math.floor(x);
+      const py = Math.floor(y);
+      return px >= 0 && px < width && py >= 0 && py < height ? pixels[(py * width + px) * 4 + 3] : 0;
+    }
 
     const rowHeight = pitch * Math.sqrt(3) / 2;
     const reach = Math.ceil(pitch * solidRadius);
@@ -54,40 +122,99 @@ function sampleDots(context: CanvasRenderingContext2D, title: InkTitle, step: nu
         const x = (column + (row % 2) * 0.5) * pitch;
         const y = row * rowHeight;
         let ink = false;
-        // Include cells just beyond a contour so the enlarged dots can fill its edge.
-        for (let py = Math.max(0, Math.floor(y) - reach); py <= Math.min(height - 1, y + reach) && !ink; py++) {
-          for (let px = Math.max(0, Math.floor(x) - reach); px <= Math.min(width - 1, x + reach); px++) {
-            if (pixels[(py * width + px) * 4 + 3] > 16) {
+        // The extra cells at the contour are only used to finish the solid stencil.
+        for (let py = Math.floor(y) - reach; py <= y + reach && !ink; py++) {
+          for (let px = Math.floor(x) - reach; px <= x + reach; px++) {
+            if (alphaAt(px, py) > 16) {
               ink = true;
               break;
             }
           }
         }
-        if (ink) dots.push({ glyph: index, x: (x - origin) / size, y: (y - baseline) / size, grain: noise(column, row, index) });
+        if (ink) dots.push(makeDot(index, x, y, size, origin, baseline, column, row, alphaAt));
       }
     }
   }
   return dots;
 }
 
+function positionOf(title: InkTitle, dot: Dot): Position {
+  const glyph = title.glyphs[dot.glyph];
+  return {
+    x: glyph.x + dot.x * glyph.size,
+    y: glyph.baseline + dot.y * glyph.size,
+    size: glyph.size,
+    opacity: glyph.opacity,
+  };
+}
+
+function circle(context: CanvasRenderingContext2D, x: number, y: number, radius: number) {
+  if (radius <= 0.02) return;
+  context.moveTo(x + radius, y);
+  context.arc(x, y, radius, 0, Math.PI * 2);
+}
+
+function routeTo(dot: Dot, start: Particle, title: InkTitle, interrupted: boolean, width: number): Route {
+  const target = positionOf(title, dot);
+  const dx = target.x - start.x;
+  const dy = target.y - start.y;
+  const distance = Math.hypot(dx, dy) || 1;
+  return {
+    ...target,
+    delay: interrupted ? dot.delay * 0.56 : dot.delay,
+    speed: 1 / dot.duration,
+    bendX: -dot.bend * dy / distance,
+    bendY: dot.bend * dx / distance - 0.045,
+    scanX: (target.x - title.glyphs[0].x) / width,
+  };
+}
+
+function travelParticle(
+  dot: Dot, start: Particle, target: Route, pose: Particle,
+  progress: number, elapsed: number, time: number, tangent: number, fill: number,
+) {
+  const travel = ease(time);
+  const drift = over(0.025, target.delay + 0.06, progress) * (1 - over(0.08, 0.68, time));
+  const offAxis = Math.sin(Math.PI * travel) ** 2;
+  const size = lerp(start.size, target.size, travel);
+  const x = lerp(start.x, target.x, travel) + (drift * dot.driftX + offAxis * target.bendX) * size
+    + start.velocityX * tangent;
+  const y = lerp(start.y, target.y, travel) + (drift * dot.driftY + offAxis * target.bendY) * size
+    + start.velocityY * tangent;
+
+  if (elapsed > 0) {
+    pose.velocityX = (x - pose.x) / elapsed;
+    pose.velocityY = (y - pose.y) / elapsed;
+  }
+  pose.x = x;
+  pose.y = y;
+  pose.size = size;
+  pose.opacity = lerp(start.opacity, target.opacity, over(0.09, 0.78, progress));
+  const emerge = over(0.035 + dot.grain * 0.035, 0.18 + dot.grain * 0.055, progress);
+  pose.radius = lerp(start.radius, dotRadius + dot.grain * 0.064, emerge) * Math.sqrt(1 - fill);
+}
+
 export function createInkTransition(canvas: HTMLCanvasElement) {
   const ink = canvas.getContext("2d");
+  const material = document.createElement("canvas").getContext("2d");
   const stencil = document.createElement("canvas").getContext("2d");
   const sampler = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-  if (!ink || !stencil || !sampler) return null;
+  if (!ink || !material || !stencil || !sampler) return null;
 
   let cache: { font: string; size: number; step: number; dots: Dot[] } | undefined;
+  let stencilTitle: InkTitle | null = null;
   let scene: {
     title: InkTitle;
-    origin: InkFrame;
+    origin: Frame;
     step: number;
     dots: Dot[];
-    frame: InkFrame;
+    targets: Route[];
+    frame: Frame;
+    surfaceRadii: Float32Array;
     width: number;
     height: number;
-    reversal: boolean;
-    scanStart: number;
-    scanWidth: number;
+    interrupted: boolean;
+    progress: number;
   } | undefined;
 
   function prepare(landing: InkTitle, width: number) {
@@ -106,89 +233,97 @@ export function createInkTransition(canvas: HTMLCanvasElement) {
       bounds.width,
     );
     const origin = previous?.frame ?? {
-      poses: from.glyphs.map(glyph => ({ ...glyph, velocityX: 0, velocityY: 0 })),
-      radii: new Float32Array(dots.length).fill(solidRadius),
+      particles: dots.map(dot => ({ ...positionOf(from, dot), radius: 0, velocityX: 0, velocityY: 0 })),
+      surface: { title: from, radii: new Float32Array(dots.length).fill(solidRadius) },
     };
     const width = bounds.width;
     const height = bounds.height;
     const scale = Math.min(window.devicePixelRatio || 1, 1.5, Math.sqrt(2_100_000 / (width * height)));
     const pixelWidth = Math.max(1, Math.round(width * scale));
     const pixelHeight = Math.max(1, Math.round(height * scale));
-    for (const context of [ink!, stencil!]) {
+    for (const context of [ink!, material!, stencil!]) {
       if (context.canvas.width !== pixelWidth || context.canvas.height !== pixelHeight) {
         context.canvas.width = pixelWidth;
         context.canvas.height = pixelHeight;
       }
       context.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0);
     }
-    const scanStart = to.glyphs[0].x;
+    stencilTitle = null;
+    const scanWidth = to.right - to.glyphs[0].x;
     scene = {
-      title: to, origin, step, dots, width, height, reversal: reversed,
-      frame: { poses: origin.poses.map(pose => ({ ...pose })), radii: new Float32Array(dots.length) },
-      scanStart, scanWidth: to.right - scanStart,
+      title: to, origin, step, dots, width, height, interrupted: reversed, progress: 0,
+      targets: dots.map((dot, index) => routeTo(dot, origin.particles[index], to, reversed, scanWidth)),
+      frame: { particles: origin.particles.map(particle => ({ ...particle })), surface: null },
+      surfaceRadii: new Float32Array(dots.length),
     };
+  }
+
+  function drawStencil(title: InkTitle, width: number, height: number) {
+    if (stencilTitle === title) return;
+    stencilTitle = title;
+    const context = stencil!;
+    context.clearRect(0, 0, width, height);
+    context.fillStyle = title.color;
+    for (const glyph of title.glyphs) {
+      if (glyph.opacity === 0) continue;
+      context.globalAlpha = glyph.opacity;
+      context.font = `400 ${glyph.size}px ${title.font}`;
+      context.fillText(glyph.character, glyph.x, glyph.baseline);
+    }
+    context.globalAlpha = 1;
   }
 
   function draw(progress: number) {
     if (!scene) return;
-    const { title, origin, dots, step, frame, width, height, reversal, scanStart, scanWidth } = scene;
-    const stencilContext = stencil!;
+    const { title, origin, targets, dots, step, frame, width, height, interrupted, surfaceRadii } = scene;
+    const elapsed = progress - scene.progress;
+    scene.progress = progress;
     const context = ink!;
-    stencilContext.clearRect(0, 0, width, height);
-    stencilContext.fillStyle = title.color;
-    const transportStart = reversal ? 0 : 0.13;
-    for (const [index, target] of title.glyphs.entries()) {
-      const start = origin.poses[index];
-      const pose = frame.poses[index];
-      const delay = index / (title.glyphs.length - 1) * 0.036;
-      const travel = clamp((progress - transportStart - delay) / (0.72 - transportStart - delay));
-      const position = ease(travel);
-      const arc = position * (1 - position);
-      // Preserve a short tangent from the interrupted motion, then taper it out.
-      const lead = progress * (1 - over(0, 0.21, progress));
-      const x = lerp(start.x, target.x, position) + start.velocityX * lead * 0.42;
-      const y = lerp(start.baseline, target.baseline, position) + start.velocityY * lead * 0.42
-        + arc * (8 + index * 1.3);
-      pose.velocityX = (x - pose.x) * 60;
-      pose.velocityY = (y - pose.baseline) * 60;
-      pose.x = x;
-      pose.baseline = y;
-      pose.size = lerp(start.size, target.size, position);
-      pose.opacity = lerp(start.opacity, target.opacity,
-        target.character === "." ? over(0.28, 0.76, progress) : over(0, 0.31, progress));
-      stencilContext.globalAlpha = pose.opacity;
-      stencilContext.font = `400 ${pose.size}px ${title.font}`;
-      stencilContext.fillText(target.character, pose.x, pose.baseline);
-    }
-    stencilContext.globalAlpha = 1;
+    const paint = material!;
+    const scan = clamp((progress - scanStart) / (1 - scanStart)) ** 3;
+    const front = lerp(-0.04, 1.065, scan);
+    const replacing = progress > scanStart;
+    const surfaceTitle = replacing ? title : progress < 0.29 ? origin.surface?.title : undefined;
+    const tangent = interrupted ? progress * (1 - over(0, 0.19, progress)) * 0.45 : 0;
 
     context.clearRect(0, 0, width, height);
-    if ((progress === 0 && !reversal) || progress >= 0.986) {
-      frame.radii.fill(solidRadius);
-      context.drawImage(stencilContext.canvas, 0, 0, width, height);
-      return;
-    }
     context.fillStyle = title.color;
     context.beginPath();
-    const scan = lerp(-0.055, 1.055, over(0.69, 1, progress));
-    const scanning = over(0.69, 0.73, progress);
+    if (surfaceTitle) {
+      paint.clearRect(0, 0, width, height);
+      paint.fillStyle = title.color;
+      paint.beginPath();
+    }
+
     for (let index = 0; index < dots.length; index++) {
       const dot = dots[index];
-      const pose = frame.poses[dot.glyph];
-      const x = pose.x + dot.x * pose.size;
-      const y = pose.baseline + dot.y * pose.size;
-      const dissolve = over(0.018 + dot.grain * 0.065, 0.22 + dot.grain * 0.055, progress);
-      const fill = scanning * over(-0.045, 0.045, scan - (x - scanStart) / scanWidth);
-      const radius = lerp(lerp(origin.radii[index], dotRadius + dot.grain * 0.055, dissolve), solidRadius, fill);
-      frame.radii[index] = radius;
-      const r = radius * step * pose.size;
-      context.moveTo(x + r, y);
-      context.arc(x, y, r, 0, Math.PI * 2);
+      const target = targets[index];
+      const time = clamp((progress - target.delay) * target.speed);
+      const fill = replacing ? over(-0.033, 0.033, front - target.scanX) * over(0.91, 1, time) : 0;
+      if (dot.interior) {
+        const pose = frame.particles[index];
+        travelParticle(dot, origin.particles[index], target, pose, progress, elapsed, time, tangent, fill);
+        circle(context, pose.x, pose.y, pose.radius * step * pose.size * Math.sqrt(pose.opacity));
+      }
+      if (!surfaceTitle) continue;
+      const dissolve = over(dot.grain * 0.055, 0.19 + dot.grain * 0.09, progress);
+      const radius = replacing ? solidRadius * Math.sqrt(fill) : origin.surface!.radii[index] * (1 - dissolve);
+      surfaceRadii[index] = radius;
+      const glyph = surfaceTitle.glyphs[dot.glyph];
+      circle(paint, glyph.x + dot.x * glyph.size, glyph.baseline + dot.y * glyph.size, radius * step * glyph.size);
     }
     context.fill();
-    context.globalCompositeOperation = "destination-in";
-    context.drawImage(stencilContext.canvas, 0, 0, width, height);
-    context.globalCompositeOperation = "source-over";
+    if (surfaceTitle !== frame.surface?.title) {
+      frame.surface = surfaceTitle ? { title: surfaceTitle, radii: surfaceRadii } : null;
+    }
+    if (!surfaceTitle) return;
+
+    drawStencil(surfaceTitle, width, height);
+    paint.fill();
+    paint.globalCompositeOperation = "destination-in";
+    paint.drawImage(stencil!.canvas, 0, 0, width, height);
+    paint.globalCompositeOperation = "source-over";
+    context.drawImage(paint.canvas, 0, 0, width, height);
   }
 
   return { prepare, begin, draw };
