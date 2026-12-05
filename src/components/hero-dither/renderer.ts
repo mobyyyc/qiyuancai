@@ -23,7 +23,7 @@ export type DitherSettings = {
   // Minimum clear width and height as fractions of the opening viewport.
   titleSafe: Point;
   typeFeather: number;
-  // Radius in viewport heights and local increase in tone.
+  // Radius in viewport heights and fraction of remaining ink coverage to reveal.
   reveal: Point;
   introSeconds: number;
 };
@@ -48,7 +48,7 @@ export const defaultSettings: DitherSettings = {
   falloff: [0.32, 1.19],
   titleSafe: [0.65, 0.35],
   typeFeather: 0.105,
-  reveal: [0.19, 0.13],
+  reveal: [0.235, 0.43],
   introSeconds: 1.5,
 };
 

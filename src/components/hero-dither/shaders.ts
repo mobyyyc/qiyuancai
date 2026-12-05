@@ -151,7 +151,8 @@ void main() {
   vec2 pointerDelta = (uv - uPointer.xy) * vec2(uAspect, 1.0);
   float reveal = (1.0 - smoothstep(0.015, uReveal.x, length(pointerDelta)))
     * uPointer.z * clearOfType(uPointer.xy);
-  float coverage = envelope * (0.075 + 0.57 * smoothstep(0.10, 0.90, tone + reveal * uReveal.y));
+  float baseCoverage = 0.075 + 0.57 * smoothstep(0.10, 0.90, tone);
+  float coverage = envelope * mix(baseCoverage, 1.0, reveal * uReveal.y);
   outColor = vec4(coverage, lower / max(upper + lower, 0.001), 0.0, 1.0);
 }
 `;

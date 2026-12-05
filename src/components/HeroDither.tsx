@@ -114,7 +114,7 @@ export default function HeroDither({ title, period, cue, settings = defaultSetti
       const elapsed = lastDraw ? Math.min(now - lastDraw, 100) / 1000 : 0;
       time += elapsed;
       lastDraw = now;
-      const blend = 1 - Math.exp(-elapsed / 0.18);
+      const blend = 1 - Math.exp(-elapsed / 0.12);
       pointer = [
         pointer[0] + (destination[0] - pointer[0]) * blend,
         pointer[1] + (destination[1] - pointer[1]) * blend,
