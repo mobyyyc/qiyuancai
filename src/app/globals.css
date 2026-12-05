@@ -258,6 +258,14 @@ a:focus-visible {
 
 #contact {
   align-items: center;
+  padding-block-end: 2rem;
+}
+
+.footer-copyright {
+  grid-column: 1 / -1;
+  margin-block-start: clamp(1.5rem, 4vw, 3rem);
+  color: var(--muted);
+  font-size: 0.8125rem;
 }
 
 .contact-row {

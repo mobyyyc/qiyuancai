@@ -96,6 +96,7 @@ export default function Home() {
             </nav>
           </div>
         </div>
+        <small className="footer-copyright">© 2026 Qiyuan Cai</small>
       </footer>
     </div>
   );
