@@ -114,9 +114,10 @@ export default function HomeHero() {
 
       const bounds = heading!.getBoundingClientRect();
       const cover = stage!.getBoundingClientRect();
-      const visibleContent = Array.from(revealTargets ?? []).filter(
-        (element) => element.getBoundingClientRect().top < cover.bottom,
-      );
+      const visibleContent = Array.from(revealTargets ?? []).filter((element) => {
+        const bounds = element.getBoundingClientRect();
+        return bounds.height > 0 && bounds.top < cover.bottom;
+      });
       const largeFont = parseFloat(getComputedStyle(moving!).fontSize);
       const smallFont = parseFloat(getComputedStyle(heading!).fontSize);
       const periodOpacity = Number(getComputedStyle(typedDot!).opacity);
@@ -134,8 +135,8 @@ export default function HomeHero() {
       setPhase(enter ? "entering" : "returning");
       const fadeIn = [{ opacity: 0 }, { opacity: 1 }];
       const fadeOut = [{ opacity: 1 }, { opacity: 0 }];
-      const below = { opacity: 0, transform: "translateY(1.25rem)" };
-      const inPlace = { opacity: 1, transform: "translateY(0)" };
+      const below = { opacity: 0, translate: "0 1.25rem" };
+      const inPlace = { opacity: 1, translate: "0 0" };
       animations = [
         moving!.animate(enter ? [centered, inline] : [inline, centered], timing),
         movingDot!.animate(enter ? [{ opacity: periodOpacity }, { opacity: 0 }] : fadeIn, timing),

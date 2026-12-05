@@ -89,6 +89,7 @@ export default function ScrollRuler() {
     <nav
       className="ruler"
       aria-label="Page navigation"
+      data-intro-reveal=""
       ref={ruler}
       onPointerMove={moveTicks}
     >

@@ -189,8 +189,14 @@
     .movingTitle { display: block; }
   }
 
+  :global(:root:not(:has(:target:not(#intro)))) :global(.site):has(.hero[data-phase="initial"]) > :global(.ruler),
+  :global(.site):has(.hero[data-phase="opening"]) > :global(.ruler) {
+    visibility: hidden;
+  }
+
   :global(.site):has(.hero:is([data-phase="entering"], [data-phase="returning"])) > :global(.ruler) {
     z-index: 2;
+    pointer-events: none;
   }
 
   .hero:not([data-phase="profile"]) .openingRain .column {
