@@ -2,12 +2,12 @@ import { fieldShader, inkShader, vertexShader } from "./shaders";
 
 export type Point = readonly [number, number];
 export type Triple = readonly [number, number, number];
-export type Box = readonly [number, number, number, number];
+export type Oval = readonly [centerX: number, centerY: number, radiusX: number, radiusY: number];
 
 type Layout = {
   // Each region is [centerX, centerY, radiusX, radiusY] in viewport coordinates.
-  upper: Box;
-  lower: Box;
+  upper: Oval;
+  lower: Oval;
   density: Point;
   pixelSize: number;
   maxDpr: number;
@@ -47,7 +47,7 @@ export const defaultSettings: DitherSettings = {
   wave: { speed: 0.046, frequency: 2.7, amplitude: 0.32, contrast: 1.2 },
   falloff: [0.26, 1.07],
   titleSafe: [0.65, 0.35],
-  typeFeather: 0.075,
+  typeFeather: 0.105,
   reveal: [0.19, 0.13],
   introSeconds: 1.5,
 };
@@ -96,8 +96,8 @@ type View = {
   width: number;
   height: number;
   layout: Layout;
-  titleBox: Box;
-  cueBox: Box;
+  titleClear: Oval;
+  cueClear: Oval;
 };
 
 export function createDitherRenderer(canvas: HTMLCanvasElement, settings: DitherSettings) {
@@ -158,7 +158,7 @@ export function createDitherRenderer(canvas: HTMLCanvasElement, settings: Dither
   let fieldWidth = 0;
   let fieldHeight = 0;
   return {
-    resize({ width, height, layout, titleBox, cueBox }: View) {
+    resize({ width, height, layout, titleClear, cueClear }: View) {
       const ratio = Math.min(devicePixelRatio || 1, layout.maxDpr, Math.sqrt(2_100_000 / (width * height)));
       canvas.width = Math.max(1, Math.round(width * ratio));
       canvas.height = Math.max(1, Math.round(height * ratio));
@@ -174,8 +174,8 @@ export function createDitherRenderer(canvas: HTMLCanvasElement, settings: Dither
 
       for (const program of [field, ink]) {
         gl.useProgram(program.handle);
-        gl.uniform4f(program.uniforms.uTitleBox, ...titleBox);
-        gl.uniform4f(program.uniforms.uCueBox, ...cueBox);
+        gl.uniform4f(program.uniforms.uTitleClear, ...titleClear);
+        gl.uniform4f(program.uniforms.uCueClear, ...cueClear);
         gl.uniform1f(program.uniforms.uFeather, settings.typeFeather);
         gl.uniform1f(program.uniforms.uAspect, width / height);
       }

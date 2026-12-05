@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type RefObject } from "react";
-import { createDitherRenderer, defaultSettings, type Box, type DitherSettings } from "./hero-dither/renderer";
+import { createDitherRenderer, defaultSettings, type DitherSettings, type Oval, type Point } from "./hero-dither/renderer";
 import styles from "./HeroDither.module.css";
 
 type ElementRef = RefObject<HTMLElement | null>;
@@ -13,12 +13,18 @@ type Props = {
   settings?: DitherSettings;
 };
 
-function paddedBox(bounds: DOMRect, stage: DOMRect, insetX: number, insetY: number, right = bounds.right): Box {
+function clearArea(bounds: DOMRect, stage: DOMRect, padding: Point, minimum: Point, right = bounds.right): Oval {
+  const halfWidth = ((right - bounds.left) / 2 + padding[0]) / stage.width;
+  const halfHeight = (bounds.height / 2 + padding[1]) / stage.height;
+  const radiusX = Math.max(halfWidth, minimum[0] / 2);
+  const radiusY = Math.max(halfHeight, minimum[1] / 2);
+  // Expand the oval until its inner edge includes every corner of the padded text.
+  const scale = Math.max(1, Math.hypot(halfWidth / radiusX, halfHeight / radiusY));
   return [
-    (bounds.left - stage.left - insetX) / stage.width,
-    (bounds.top - stage.top - insetY) / stage.height,
-    (right - stage.left + insetX) / stage.width,
-    (bounds.bottom - stage.top + insetY) / stage.height,
+    ((bounds.left + right) / 2 - stage.left) / stage.width,
+    (bounds.top + bounds.height / 2 - stage.top) / stage.height,
+    radiusX * scale,
+    radiusY * scale,
   ];
 }
 
@@ -81,16 +87,9 @@ export default function HeroDither({ title, period, cue, settings = defaultSetti
       const narrow = width < 640;
       const titleBounds = heading!.getBoundingClientRect();
       const titlePadding = narrow ? 13 : 26;
-      const inkFree = paddedBox(titleBounds, bounds, titlePadding, 24, dot!.getBoundingClientRect().right);
-      const [safeWidth, safeHeight] = settings.titleSafe;
-      const titleBox: Box = [
-        Math.min(inkFree[0], (1 - safeWidth) / 2),
-        Math.min(inkFree[1], (1 - safeHeight) / 2),
-        Math.max(inkFree[2], (1 + safeWidth) / 2),
-        Math.max(inkFree[3], (1 + safeHeight) / 2),
-      ];
-      const cueBox = paddedBox(hint!.getBoundingClientRect(), bounds, 24, 18);
-      return renderer!.resize({ width, height, layout: narrow ? settings.narrow : settings.wide, titleBox, cueBox });
+      const titleClear = clearArea(titleBounds, bounds, [titlePadding, 24], settings.titleSafe, dot!.getBoundingClientRect().right);
+      const cueClear = clearArea(hint!.getBoundingClientRect(), bounds, [20, 16], [0, 0]);
+      return renderer!.resize({ width, height, layout: narrow ? settings.narrow : settings.wide, titleClear, cueClear });
     }
 
     function draw(now: number) {

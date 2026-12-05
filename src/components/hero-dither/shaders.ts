@@ -8,19 +8,21 @@ void main() {
 }`;
 
 const protection = `
-uniform vec4 uTitleBox;
-uniform vec4 uCueBox;
+uniform vec4 uTitleClear;
+uniform vec4 uCueClear;
 uniform float uFeather;
 uniform float uAspect;
 
-float clearOfBox(vec2 uv, vec4 box) {
-  vec2 outside = max(max(box.xy - uv, uv - box.zw), vec2(0.0));
-  outside.x *= uAspect;
-  return smoothstep(0.0, uFeather, length(outside));
+float clearOfOval(vec2 uv, vec4 oval, float feather) {
+  float radius = length((uv - oval.xy) / oval.zw);
+  float distanceOutside = (radius - 1.0) * min(oval.z * uAspect, oval.w);
+  float variation = 1.0 + 0.21 * sin(dot(uv, vec2(17.0, 11.0)))
+    + 0.12 * sin(dot(uv, vec2(29.0, -13.0)));
+  return smoothstep(0.0, feather * variation, distanceOutside);
 }
 
 float clearOfType(vec2 uv) {
-  return clearOfBox(uv, uTitleBox) * clearOfBox(uv, uCueBox);
+  return clearOfOval(uv, uTitleClear, uFeather) * clearOfOval(uv, uCueClear, uFeather * 0.88);
 }
 `;
 
@@ -116,8 +118,9 @@ void main() {
   }
   float upper = imprint(uv, uUpper, -0.38, 9.2) * uDensity.x;
   float lower = imprint(uv, uLower, -0.65, 3.7) * uDensity.y;
-  // Keep the lower field to the right of the centered scroll cue as it meets the bottom edge.
-  lower *= mix(1.0, smoothstep(0.47, 0.75, uv.x), smoothstep(0.73, 0.96, uv.y));
+  // Sweep the lower field away from the cue before it reaches the bottom edge.
+  float sweep = uv.x + (0.94 - uv.y) * 0.30 + 0.045 * sin(uv.y * 9.0);
+  lower *= mix(1.0, smoothstep(0.45, 0.83, sweep), smoothstep(0.64, 0.99, uv.y));
   float envelope = max(upper, lower) * clearance * uIntro;
   if (envelope <= 0.001) {
     outColor = vec4(0.0);
@@ -150,9 +153,8 @@ out vec4 outColor;
 
 ${protection}
 
-float halftoneDistance(vec2 cell) {
-  vec2 screen = vec2(cell.x + cell.y, cell.x - cell.y) * 0.70710678 / 4.0;
-  return length(fract(screen) - 0.5) * 1.41421356;
+vec2 halftoneScreen(vec2 cell) {
+  return vec2(cell.x + cell.y, cell.x - cell.y) * 0.70710678 / 4.0;
 }
 
 void main() {
@@ -166,10 +168,15 @@ void main() {
 
   vec2 grid = gl_FragCoord.xy / uCell;
   vec2 printed = mix(grid, floor(grid) + 0.5, 0.23);
-  float radius = sqrt(field.r) * 0.74;
+  vec2 screen = halftoneScreen(printed);
+  float grain = fract(sin(dot(floor(screen), vec2(127.1, 311.7))) * 43758.5453);
+  float scatter = 1.0 - smoothstep(0.09, 0.38, field.r);
+  float coverage = field.r * mix(1.0, mix(0.38, 1.65, grain), scatter);
+  float radius = sqrt(coverage) * 0.74;
   float antialias = 0.06;
-  float dotShape = 1.0 - smoothstep(radius - antialias, radius + antialias, halftoneDistance(printed));
-  float alpha = dotShape * smoothstep(0.008, 0.18, field.r) * titleClearance * uInkOpacity;
+  float distanceToDot = length(fract(screen) - 0.5) * 1.41421356;
+  float dotShape = 1.0 - smoothstep(radius - antialias, radius + antialias, distanceToDot);
+  float alpha = dotShape * smoothstep(0.008, 0.18, coverage) * titleClearance * uInkOpacity;
   vec3 ink = mix(uSageInk, uWarmInk, field.g);
   outColor = vec4(ink * alpha, alpha);
 }
