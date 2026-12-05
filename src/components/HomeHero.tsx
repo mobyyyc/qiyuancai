@@ -3,11 +3,38 @@
 import { useEffect, useRef, type CSSProperties } from "react";
 import HeroDither from "./HeroDither";
 import styles from "./HomeHero.module.css";
+import { createInkTransition, type InkTitle } from "./home-hero/ink-transition";
 
 const name = "Qiyuan Cai";
 const gestureThreshold = 12;
 const wheelPause = 80;
-const motionDuration = 360;
+const motionDuration = 1120;
+type Destination = "opening" | "profile";
+
+function titleGeometry(
+  nodes: Text[], baseline: HTMLElement, title: HTMLElement, cover: DOMRect, period?: HTMLElement,
+): InkTitle {
+  const range = document.createRange();
+  const { fontFamily, fontSize, color } = getComputedStyle(title);
+  const y = baseline.getBoundingClientRect().top - cover.top;
+  const glyphs = nodes.flatMap(node => Array.from(node.data, (character, index) => {
+    range.setStart(node, index);
+    range.setEnd(node, index + 1);
+    return {
+      character,
+      x: range.getBoundingClientRect().left - cover.left,
+      baseline: y,
+      size: parseFloat(fontSize),
+      opacity: period ? Number(getComputedStyle(node.parentElement!).opacity) : 1,
+    };
+  }));
+  if (!period) {
+    const last = glyphs[glyphs.length - 1];
+    glyphs.push({ ...last, character: ".", x: title.getBoundingClientRect().right - cover.left, opacity: 0 });
+  }
+  const right = (period ?? title).getBoundingClientRect().right - cover.left;
+  return { glyphs, font: fontFamily, color, right };
+}
 
 type Phase = "initial" | "opening" | "entering" | "profile" | "returning";
 
@@ -18,8 +45,10 @@ export default function HomeHero() {
   const typingTitle = useRef<HTMLSpanElement>(null);
   const typedPeriod = useRef<HTMLSpanElement>(null);
   const typingCaret = useRef<HTMLSpanElement>(null);
-  const movingTitle = useRef<HTMLSpanElement>(null);
-  const movingPeriod = useRef<HTMLSpanElement>(null);
+  const profileText = useRef<HTMLSpanElement>(null);
+  const profileBaseline = useRef<HTMLSpanElement>(null);
+  const landingBaseline = useRef<HTMLSpanElement>(null);
+  const transportCanvas = useRef<HTMLCanvasElement>(null);
   const cue = useRef<HTMLAnchorElement>(null);
 
   useEffect(() => {
@@ -29,16 +58,35 @@ export default function HomeHero() {
     const typing = typingTitle.current;
     const typedDot = typedPeriod.current;
     const caret = typingCaret.current;
-    const moving = movingTitle.current;
-    const movingDot = movingPeriod.current;
+    const text = profileText.current;
+    const mainBaseline = profileBaseline.current;
+    const openingBaseline = landingBaseline.current;
+    const canvas = transportCanvas.current;
     const link = cue.current;
-    if (!section || !heading || !stage || !typing || !typedDot || !caret || !moving || !movingDot || !link) return;
+    if (!section || !heading || !stage || !typing || !typedDot || !caret || !text || !mainBaseline || !openingBaseline || !canvas || !link) return;
 
     const letters = Array.from(typing.querySelectorAll(`.${styles.typedLetter}`));
+    const landingNodes = letters.map(letter => letter.firstChild as Text);
+    const mainNodes = [text.firstChild as Text];
     const revealTargets = section.closest(".site")?.querySelectorAll("[data-intro-reveal]");
     const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
     let phase: Phase = "initial";
     let animations: Animation[] = [];
+    let ink: ReturnType<typeof createInkTransition> = null;
+    let frame = 0;
+    let destination: Destination | null = null;
+    let moveFocus = false;
+    let finishAt = 0;
+    let fontsReady = false;
+    let mounted = true;
+    void document.fonts.ready.then(() => {
+      if (!mounted) return;
+      fontsReady = true;
+      if (preference.matches) return;
+      ink ??= createInkTransition(canvas);
+      const cover = stage.getBoundingClientRect();
+      ink?.prepare(titleGeometry(landingNodes, openingBaseline, typing, cover, typedDot), cover.width);
+    });
     let wheelIsBlocking = false;
     let discardWheelTail = false;
     let wheelGesture = {
@@ -75,56 +123,96 @@ export default function HomeHero() {
       if (wheelIsBlocking !== needsBlockingWheel()) updateWheelListener();
     }
 
-    function settle(next: "opening" | "profile") {
-      setPhase(next);
-      for (const animation of animations) {
-        animation.onfinish = null;
-        animation.cancel();
-      }
+    function clearAnimation() {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      for (const animation of animations) animation.cancel();
       animations = [];
     }
 
-    function transition(next: "opening" | "profile", focusHeading = false) {
+    function settle(next: Destination) {
+      destination = null;
+      setPhase(next);
+      clearAnimation();
+    }
+
+    function transition(next: Destination, focusHeading = false, resize = false) {
       if (!atTop()) return;
       const enter = next === "profile";
-      if (phase !== (enter ? "opening" : "profile")) return;
+      const interrupted = isAnimating();
+      if (interrupted ? destination === next && !resize : phase !== (enter ? "opening" : "profile")) return;
 
-      const bounds = heading!.getBoundingClientRect();
+      if (fontsReady && !ink) ink = createInkTransition(canvas!);
+      if (!ink) {
+        // The semantic headings remain available if typography or Canvas is unavailable.
+        if (!enter) section!.dataset.replayed = "";
+        settle(next);
+        if (focusHeading) heading!.focus({ preventScroll: true });
+        return;
+      }
+
       const cover = stage!.getBoundingClientRect();
-      const visibleContent = Array.from(revealTargets ?? []).filter((element) => {
-        const bounds = element.getBoundingClientRect();
-        return bounds.height > 0 && bounds.top < cover.bottom;
-      });
-      const largeFont = parseFloat(getComputedStyle(moving!).fontSize);
-      const smallFont = parseFloat(getComputedStyle(heading!).fontSize);
-      const periodOpacity = Number(getComputedStyle(typedDot!).opacity);
-      const centerX = cover.left + cover.width / 2 - (bounds.left + bounds.width / 2);
-      const centerY = cover.top + cover.height / 2 - (bounds.top + bounds.height / 2);
-      const centered = { transform: `translate(${centerX}px, ${centerY}px) scale(1)` };
-      const inline = { transform: `scale(${smallFont / largeFont})` };
-      const timing = {
-        duration: motionDuration,
-        easing: "cubic-bezier(0.65, 0, 0.35, 1)",
-        fill: "both",
-      } as const;
+      const main = titleGeometry(mainNodes, mainBaseline!, text!, cover);
+      const landing = titleGeometry(landingNodes, openingBaseline!, typing!, cover, typedDot!);
+      const solidLanding = {
+        ...landing,
+        glyphs: landing.glyphs.map(glyph => ({ ...glyph, opacity: 1 })),
+      };
+      ink.begin(enter ? landing : main, enter ? main : solidLanding, interrupted, cover);
 
+      const stageOpacity = interrupted ? Number(getComputedStyle(stage!).opacity) : Number(enter);
+      const content = Array.from(revealTargets ?? []).flatMap(element => {
+        const bounds = element.getBoundingClientRect();
+        if (bounds.height === 0 || bounds.top >= cover.bottom + 20) return [];
+        const style = interrupted ? getComputedStyle(element) : null;
+        return [{ element, opacity: style ? Number(style.opacity) : Number(!enter),
+          translate: style?.translate || (enter ? "0 1.25rem" : "0 0") }];
+      });
+
+      const now = performance.now();
+      const duration = resize ? Math.max(270, finishAt - now) : interrupted ? 860 : motionDuration;
+      const timing = { duration, easing: "cubic-bezier(0.65, 0, 0.35, 1)", fill: "both" } as const;
+      clearAnimation();
+      moveFocus = focusHeading || (resize && moveFocus);
+      destination = next;
+      finishAt = now + duration;
       if (!enter) section!.dataset.replayed = "";
+      ink.draw(0);
       setPhase(enter ? "entering" : "returning");
-      const fadeIn = [{ opacity: 0 }, { opacity: 1 }];
-      const fadeOut = [{ opacity: 1 }, { opacity: 0 }];
-      const below = { opacity: 0, translate: "0 1.25rem" };
-      const inPlace = { opacity: 1, translate: "0 0" };
+      const stageEnd = { opacity: Number(!enter) };
+      const stageMiddle = { opacity: enter ? 0.12 : 0.84, offset: enter ? 0.62 : 0.79 };
+      const stageFrames = [{ opacity: stageOpacity }, ...(interrupted ? [] : [stageMiddle]), stageEnd];
       animations = [
-        moving!.animate(enter ? [centered, inline] : [inline, centered], timing),
-        movingDot!.animate(enter ? [{ opacity: periodOpacity }, { opacity: 0 }] : fadeIn, timing),
-        stage!.animate(enter ? fadeOut : fadeIn, timing),
-        ...visibleContent.map((element) => element.animate(enter ? [below, inPlace] : [inPlace, below], timing)),
+        stage!.animate(stageFrames, timing),
+        ...content.map(({ element, opacity, translate }) => element.animate([
+          { opacity, translate },
+          { opacity, translate, offset: enter ? 0.30 : 0.04 },
+          { opacity: Number(enter), translate: enter ? "0 0" : "0 1.25rem" },
+        ], timing)),
       ];
-      animations[0].onfinish = () => {
+      for (const animation of animations) {
+        animation.pause();
+        animation.currentTime = 0;
+      }
+
+      function render(time: number) {
+        const elapsed = Math.min(duration, Math.max(0, time - now));
+        for (const animation of animations) animation.currentTime = elapsed;
+        ink!.draw(elapsed / duration);
+        if (elapsed < duration) {
+          frame = requestAnimationFrame(render);
+          return;
+        }
         restoreTop();
         settle(next);
-        if (focusHeading && atTop()) heading!.focus({ preventScroll: true });
-      };
+        if (moveFocus && atTop()) heading!.focus({ preventScroll: true });
+      }
+
+      frame = requestAnimationFrame(render);
+    }
+
+    function retargetOnResize() {
+      if (destination) transition(destination, false, true);
     }
 
     function releaseWheelTail() {
@@ -164,12 +252,12 @@ export default function HomeHero() {
 
       if (holdsScroll()) {
         event.preventDefault();
-        if (direction > 0) {
-          discardWheelTail = true;
-          if (phase === "opening" && delta >= 2) {
-            restoreTop();
-            transition("profile");
-          }
+        if (direction > 0) discardWheelTail = true;
+        if (phase === "opening" && direction > 0 && delta >= 2) {
+          restoreTop();
+          transition("profile");
+        } else if (isAnimating() && startsGesture && delta >= 6) {
+          transition(direction > 0 ? "profile" : "opening");
         }
         return;
       }
@@ -210,16 +298,17 @@ export default function HomeHero() {
     }
 
     function touchMove(event: TouchEvent) {
-      if (!touch || touch.handled || event.touches.length !== 1) return;
+      if (!touch || event.touches.length !== 1) return;
       const point = event.touches[0];
       const vertical = touch.y - point.clientY;
       if (Math.abs(vertical) <= Math.abs(touch.x - point.clientX)) return;
-      if (phase === "opening" && vertical >= gestureThreshold) {
+      if (Math.abs(vertical) < gestureThreshold || !touch.startedAtTop) return;
+      const next = vertical > 0 ? "profile" : "opening";
+      if (isAnimating() || (phase === "opening" && next === "profile") ||
+          (phase === "profile" && next === "opening" && atTop() && !touch.handled)) {
         touch.handled = true;
-        transition("profile");
-      } else if (phase === "profile" && touch.startedAtTop && atTop() && vertical <= -gestureThreshold) {
-        touch.handled = true;
-        transition("opening");
+        touch.y = point.clientY;
+        transition(next);
       }
     }
 
@@ -237,6 +326,7 @@ export default function HomeHero() {
       const up = event.key === "ArrowUp" || event.key === "PageUp" || (event.key === " " && event.shiftKey);
       if (isAnimating() && (down || up)) {
         event.preventDefault();
+        if (!event.repeat) transition(down ? "profile" : "opening", down);
       } else if (phase === "opening" && down) {
         event.preventDefault();
         transitionKey = event.key;
@@ -316,10 +406,12 @@ export default function HomeHero() {
     window.addEventListener("hashchange", followAnchor);
     window.addEventListener("click", prepareAnchor, true);
     window.addEventListener("scroll", checkPosition, { passive: true });
+    window.addEventListener("resize", retargetOnResize);
     preference.addEventListener("change", checkPreference);
     link.addEventListener("click", activateCue);
 
     return () => {
+      mounted = false;
       skipOpening();
       typing.removeEventListener("animationstart", positionCaret);
       window.removeEventListener("wheel", wheel);
@@ -330,6 +422,7 @@ export default function HomeHero() {
       window.removeEventListener("hashchange", followAnchor);
       window.removeEventListener("click", prepareAnchor, true);
       window.removeEventListener("scroll", checkPosition);
+      window.removeEventListener("resize", retargetOnResize);
       preference.removeEventListener("change", checkPreference);
       link.removeEventListener("click", activateCue);
     };
@@ -348,6 +441,7 @@ export default function HomeHero() {
           <span className={`${styles.typedLetter} ${styles.period}`} ref={typedPeriod} style={{ "--letter-index": name.length } as CSSProperties}>
             .
           </span>
+          <span className={styles.baseline} ref={landingBaseline} />
           <span className={styles.caret} ref={typingCaret} />
         </span>
         <a className={styles.cue} href="#profile" ref={cue}>
@@ -355,13 +449,11 @@ export default function HomeHero() {
           <span className={styles.chevron} aria-hidden="true" />
         </a>
       </div>
+      <canvas className={styles.transport} ref={transportCanvas} aria-hidden="true" />
       <div className="intro" id="profile">
         <div>
           <h1 tabIndex={-1} ref={title}>
-            <span className={styles.titleText}>{name}</span>
-            <span className={styles.movingTitle} aria-hidden="true" ref={movingTitle}>
-              {name}<span className={styles.period} ref={movingPeriod}>.</span>
-            </span>
+            <span className={styles.titleText} ref={profileText}>{name}<span className={styles.baseline} ref={profileBaseline} /></span>
           </h1>
           <p className="intro-study" data-intro-reveal="">
             Computer Science, Artificial Intelligence Specialization
