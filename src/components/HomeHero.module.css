@@ -21,6 +21,16 @@
     scrollbar-gutter: stable;
   }
 
+  :global(html):has(.hero:is([data-phase="opening"], [data-phase="entering"], [data-phase="returning"])) {
+    overflow-y: hidden;
+
+    > :global(body) {
+      position: fixed;
+      inset: 0;
+      overflow: clip;
+    }
+  }
+
   .opening {
     position: fixed;
     z-index: 2;
@@ -131,7 +141,7 @@
   }
 
   :global(:root:not(:has(:target:not(#intro)))) .hero[data-phase="initial"] .opening,
-  .hero[data-phase="opening"] .opening {
+  .hero:is([data-phase="opening"], [data-phase="entering"], [data-phase="returning"]) .opening {
     pointer-events: auto;
     touch-action: pan-x pinch-zoom;
   }

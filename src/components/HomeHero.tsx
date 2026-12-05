@@ -6,8 +6,7 @@ import styles from "./HomeHero.module.css";
 const name = "Qiyuan Cai";
 const gestureThreshold = 12;
 const wheelPause = 80;
-const wheelTailTimeout = 120;
-const motionDuration = 280;
+const motionDuration = 360;
 
 const rainColumns = [
   "01 A3 0F 11 E2 00 8C B7 1D 00 2F A1 82 04",
@@ -54,9 +53,8 @@ export default function HomeHero() {
     const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
     let phase: Phase = "initial";
     let animations: Animation[] = [];
-    let tailTimer = 0;
     let wheelIsBlocking = false;
-    let ignoreDownwardTail = false;
+    let discardWheelTail = false;
     let wheelGesture = {
       lastInput: -Infinity,
       direction: 0,
@@ -68,17 +66,26 @@ export default function HomeHero() {
     let touch: { x: number; y: number; startedAtTop: boolean; handled: boolean } | null = null;
     let transitionKey: string | null = null;
     const atTop = () => window.scrollY <= 1;
+    let wasAtTop = atTop();
+    let reachedTopAt = -Infinity;
+    const isAnimating = () => phase === "entering" || phase === "returning";
+    const holdsScroll = () => phase === "opening" || isAnimating();
+    const needsBlockingWheel = () => holdsScroll() || discardWheelTail;
+
+    function restoreTop() {
+      if (window.scrollY !== 0) window.scrollTo({ top: 0, behavior: "instant" });
+    }
 
     function updateWheelListener() {
       window.removeEventListener("wheel", wheel);
-      wheelIsBlocking = phase === "opening" || ignoreDownwardTail;
+      wheelIsBlocking = needsBlockingWheel();
       if (!preference.matches) window.addEventListener("wheel", wheel, { passive: !wheelIsBlocking });
     }
 
     function setPhase(next: Phase) {
       phase = next;
       section!.dataset.phase = next;
-      if (wheelIsBlocking !== (phase === "opening" || ignoreDownwardTail)) updateWheelListener();
+      if (wheelIsBlocking !== needsBlockingWheel()) updateWheelListener();
     }
 
     function settle(next: "opening" | "profile") {
@@ -99,7 +106,6 @@ export default function HomeHero() {
       const cover = stage!.getBoundingClientRect();
       const largeFont = parseFloat(getComputedStyle(moving!).fontSize);
       const smallFont = parseFloat(getComputedStyle(heading!).fontSize);
-      // Position the animated copy relative to its destination so both scroll together.
       const centerX = cover.left + cover.width / 2 - (bounds.left + bounds.width / 2);
       const centerY = cover.top + cover.height / 2 - (bounds.top + bounds.height / 2);
       const centered = { transform: `translate(${centerX}px, ${centerY}px) scale(1)` };
@@ -119,20 +125,21 @@ export default function HomeHero() {
         stage!.animate(enter ? fadeOut : fadeIn, timing),
       ];
       animations[0].onfinish = () => {
-        settle(phase === "returning" ? "opening" : "profile");
+        restoreTop();
+        settle(next);
         if (focusHeading && atTop()) heading!.focus({ preventScroll: true });
       };
     }
 
     function releaseWheelTail() {
-      window.clearTimeout(tailTimer);
-      ignoreDownwardTail = false;
-      if (wheelIsBlocking && phase !== "opening") updateWheelListener();
+      if (!discardWheelTail) return;
+      discardWheelTail = false;
+      if (wheelIsBlocking !== needsBlockingWheel()) updateWheelListener();
     }
 
     function skipOpening() {
       if (phase !== "profile") settle("profile");
-      if (ignoreDownwardTail) releaseWheelTail();
+      releaseWheelTail();
     }
 
     function wheel(event: WheelEvent) {
@@ -146,7 +153,9 @@ export default function HomeHero() {
       const risesAgain = trough < peak * 0.75 && delta >= Math.max(3, trough + 2, trough * 1.4);
       const startsGesture = changesDirection || risesAgain || (delta >= 2 && event.timeStamp - lastInput > wheelPause);
       if (startsGesture) {
-        wheelGesture = { lastInput: event.timeStamp, direction, peak: delta, trough: delta, startedAtTop: atTop(), distance: 0 };
+        // Native scrolling can reach the top before the passive wheel listener runs.
+        const startedAtTop = wasAtTop && atTop() && event.timeStamp > reachedTopAt;
+        wheelGesture = { lastInput: event.timeStamp, direction, peak: delta, trough: delta, startedAtTop, distance: 0 };
       } else if (direction === wheelGesture.direction) {
         if (delta >= 2) wheelGesture.lastInput = event.timeStamp;
         if (delta > peak) {
@@ -157,11 +166,23 @@ export default function HomeHero() {
         }
       }
 
-      if (ignoreDownwardTail) {
+      if (holdsScroll()) {
+        event.preventDefault();
+        if (direction > 0) {
+          discardWheelTail = true;
+          if (phase === "opening" && delta >= 2) {
+            restoreTop();
+            transition("profile");
+          }
+        }
+        return;
+      }
+
+      if (discardWheelTail) {
         if (startsGesture) {
           // WebKit can keep the native wheel transaction latched to the opening.
           // Apply the first renewed delta here, then give the rest back to the browser.
-          const takingOver = direction > 0;
+          const takingOver = direction > 0 && event.cancelable;
           if (takingOver) event.preventDefault();
           releaseWheelTail();
           if (takingOver) {
@@ -170,21 +191,13 @@ export default function HomeHero() {
             return;
           }
         } else if (direction > 0) {
+          // The page is unlocked. Discard only packets from the interrupted swipe.
           event.preventDefault();
-          window.clearTimeout(tailTimer);
-          tailTimer = window.setTimeout(releaseWheelTail, wheelTailTimeout);
           return;
         }
       }
 
-      if (phase === "opening") {
-        event.preventDefault();
-        if (direction > 0 && delta >= 2) {
-          ignoreDownwardTail = true;
-          tailTimer = window.setTimeout(releaseWheelTail, wheelTailTimeout);
-          transition("profile");
-        }
-      } else if (phase === "profile" && atTop() && wheelGesture.startedAtTop && wheelGesture.direction < 0 && direction < 0) {
+      if (phase === "profile" && atTop() && wheelGesture.startedAtTop && wheelGesture.direction < 0 && direction < 0) {
         wheelGesture.distance += delta;
         if (wheelGesture.distance >= 6) transition("opening");
       }
@@ -226,7 +239,9 @@ export default function HomeHero() {
 
       const down = event.key === "ArrowDown" || event.key === "PageDown" || (event.key === " " && !event.shiftKey);
       const up = event.key === "ArrowUp" || event.key === "PageUp" || (event.key === " " && event.shiftKey);
-      if (phase === "opening" && down) {
+      if (isAnimating() && (down || up)) {
+        event.preventDefault();
+      } else if (phase === "opening" && down) {
         event.preventDefault();
         transitionKey = event.key;
         transition("profile", true);
@@ -258,16 +273,20 @@ export default function HomeHero() {
     }
 
     function checkPosition() {
-      if (atTop()) return;
+      if (atTop()) {
+        if (!wasAtTop) reachedTopAt = performance.now();
+        wasAtTop = true;
+        return;
+      }
+      if (holdsScroll()) {
+        // WebKit can deliver a native delta already queued before the lock took effect.
+        restoreTop();
+        return;
+      }
+      wasAtTop = false;
       wheelGesture.startedAtTop = false;
       if (touch) touch.startedAtTop = false;
-      if (phase === "opening") skipOpening();
-      else if (phase === "returning") {
-        // If reading resumes mid-return, continue back toward the profile from this frame.
-        setPhase("entering");
-        for (const animation of animations) animation.reverse();
-      }
-      if (ignoreDownwardTail) releaseWheelTail();
+      releaseWheelTail();
     }
 
     function checkPreference() {
