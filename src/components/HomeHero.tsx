@@ -4,6 +4,7 @@ import { useEffect, useRef, type CSSProperties } from "react";
 import HeroDither from "./HeroDither";
 import styles from "./HomeHero.module.css";
 import { createInkTransition, type InkTitle } from "./home-hero/ink-transition";
+import { setupTitleHover } from "./home-hero/title-hover";
 
 const name = "Qiyuan Cai";
 const gestureThreshold = 12;
@@ -79,6 +80,12 @@ export default function HomeHero() {
     let finishAt = 0;
     let fontsReady = false;
     let mounted = true;
+    const hover = setupTitleHover(stage, typing, typedDot, cover => {
+      if (phase !== "opening" || preference.matches || !ink || Number(getComputedStyle(typedDot).opacity) < 0.995) {
+        return null;
+      }
+      return { ink, title: titleGeometry(landingNodes, openingBaseline, typing, cover, typedDot) };
+    }, visible => section.toggleAttribute("data-title-hover", visible));
     void document.fonts.ready.then(() => {
       if (!mounted) return;
       fontsReady = true;
@@ -86,6 +93,7 @@ export default function HomeHero() {
       ink ??= createInkTransition(canvas);
       const cover = stage.getBoundingClientRect();
       ink?.prepare(titleGeometry(landingNodes, openingBaseline, typing, cover, typedDot), cover.width);
+      hover.refresh();
     });
     let wheelIsBlocking = false;
     let discardWheelTail = false;
@@ -119,6 +127,7 @@ export default function HomeHero() {
     function setPhase(next: Phase) {
       phase = next;
       section!.dataset.phase = next;
+      if (next !== "opening") hover.reset();
       link!.inert = next !== "opening";
       if (wheelIsBlocking !== needsBlockingWheel()) updateWheelListener();
     }
@@ -158,7 +167,7 @@ export default function HomeHero() {
         ...landing,
         glyphs: landing.glyphs.map(glyph => ({ ...glyph, opacity: 1 })),
       };
-      ink.begin(enter ? landing : main, enter ? main : solidLanding, interrupted, cover);
+      const keepHoverFrame = ink.begin(enter ? landing : main, enter ? main : solidLanding, interrupted, cover);
 
       const stageOpacity = interrupted ? Number(getComputedStyle(stage!).opacity) : Number(enter);
       const content = Array.from(revealTargets ?? []).flatMap(element => {
@@ -177,7 +186,7 @@ export default function HomeHero() {
       destination = next;
       finishAt = now + duration;
       if (!enter) section!.dataset.replayed = "";
-      ink.draw(0);
+      if (!keepHoverFrame) ink.draw(0);
       setPhase(enter ? "entering" : "returning");
       const stageEnd = { opacity: Number(!enter) };
       const stageMiddle = { opacity: enter ? 0.12 : 0.84, offset: enter ? 0.62 : 0.79 };
@@ -213,6 +222,7 @@ export default function HomeHero() {
 
     function retargetOnResize() {
       if (destination) transition(destination, false, true);
+      else hover.reset();
     }
 
     function releaseWheelTail() {
@@ -412,6 +422,7 @@ export default function HomeHero() {
 
     return () => {
       mounted = false;
+      hover.dispose();
       skipOpening();
       typing.removeEventListener("animationstart", positionCaret);
       window.removeEventListener("wheel", wheel);

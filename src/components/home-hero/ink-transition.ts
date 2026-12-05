@@ -203,6 +203,15 @@ export function createInkTransition(canvas: HTMLCanvasElement) {
 
   let cache: { font: string; size: number; step: number; dots: Dot[] } | undefined;
   let stencilTitle: InkTitle | null = null;
+  let hover: {
+    title: InkTitle;
+    frame: Frame;
+    positions: Position[];
+    dots: Dot[];
+    step: number;
+    width: number;
+    height: number;
+  } | undefined;
   let scene: {
     title: InkTitle;
     origin: Frame;
@@ -228,16 +237,34 @@ export function createInkTransition(canvas: HTMLCanvasElement) {
 
   function begin(from: InkTitle, to: InkTitle, reversed: boolean, bounds: DOMRect) {
     const previous = reversed ? scene : undefined;
-    const { step, dots } = previous ?? prepare(
+    const preserveCanvas = hover?.width === bounds.width && hover.height === bounds.height;
+    const { step, dots } = previous ?? hover ?? prepare(
       from.glyphs[0].size > to.glyphs[0].size ? from : to,
       bounds.width,
     );
-    const origin = previous?.frame ?? {
+    const origin = previous?.frame ?? hover?.frame ?? {
       particles: dots.map(dot => ({ ...positionOf(from, dot), radius: 0, velocityX: 0, velocityY: 0 })),
       surface: { title: from, radii: new Float32Array(dots.length).fill(solidRadius) },
     };
-    const width = bounds.width;
-    const height = bounds.height;
+    hover = undefined;
+    const { width, height } = bounds;
+    resizeSurfaces(width, height);
+    const scanWidth = to.right - to.glyphs[0].x;
+    const surfaceRadii = new Float32Array(dots.length);
+    if (origin.surface) surfaceRadii.set(origin.surface.radii);
+    scene = {
+      title: to, origin, step, dots, width, height, interrupted: reversed, progress: 0,
+      targets: dots.map((dot, index) => routeTo(dot, origin.particles[index], to, reversed, scanWidth)),
+      frame: {
+        particles: origin.particles.map(particle => ({ ...particle })),
+        surface: origin.surface ? { title: origin.surface.title, radii: surfaceRadii } : null,
+      },
+      surfaceRadii,
+    };
+    return preserveCanvas;
+  }
+
+  function resizeSurfaces(width: number, height: number) {
     const scale = Math.min(window.devicePixelRatio || 1, 1.5, Math.sqrt(2_100_000 / (width * height)));
     const pixelWidth = Math.max(1, Math.round(width * scale));
     const pixelHeight = Math.max(1, Math.round(height * scale));
@@ -249,13 +276,6 @@ export function createInkTransition(canvas: HTMLCanvasElement) {
       context.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0);
     }
     stencilTitle = null;
-    const scanWidth = to.right - to.glyphs[0].x;
-    scene = {
-      title: to, origin, step, dots, width, height, interrupted: reversed, progress: 0,
-      targets: dots.map((dot, index) => routeTo(dot, origin.particles[index], to, reversed, scanWidth)),
-      frame: { particles: origin.particles.map(particle => ({ ...particle })), surface: null },
-      surfaceRadii: new Float32Array(dots.length),
-    };
   }
 
   function drawStencil(title: InkTitle, width: number, height: number) {
@@ -271,6 +291,64 @@ export function createInkTransition(canvas: HTMLCanvasElement) {
       context.fillText(glyph.character, glyph.x, glyph.baseline);
     }
     context.globalAlpha = 1;
+  }
+
+  function finishSurface(title: InkTitle, width: number, height: number) {
+    drawStencil(title, width, height);
+    const paint = material!;
+    paint.fill();
+    paint.globalCompositeOperation = "destination-in";
+    paint.drawImage(stencil!.canvas, 0, 0, width, height);
+    paint.globalCompositeOperation = "source-over";
+    ink!.drawImage(paint.canvas, 0, 0, width, height);
+  }
+
+  function beginHover(title: InkTitle, bounds: DOMRect) {
+    const { width, height } = bounds;
+    const { step, dots } = prepare(title, width);
+    const positions = dots.map(dot => positionOf(title, dot));
+    resizeSurfaces(width, height);
+    hover = {
+      title, positions, dots, step, width, height,
+      frame: {
+        particles: positions.map(position => ({ ...position, radius: 0, velocityX: 0, velocityY: 0 })),
+        surface: { title, radii: new Float32Array(dots.length).fill(solidRadius) },
+      },
+    };
+  }
+
+  function drawHover(x: number, y: number, strength: number) {
+    if (!hover) return;
+    const { title, frame, positions, dots, step, width, height } = hover;
+    const context = ink!;
+    const paint = material!;
+    const surface = frame.surface!;
+    context.clearRect(0, 0, width, height);
+    paint.clearRect(0, 0, width, height);
+    context.fillStyle = paint.fillStyle = title.color;
+    context.beginPath();
+    paint.beginPath();
+    for (let index = 0; index < dots.length; index++) {
+      const dot = dots[index];
+      const { x: baseX, y: baseY, size } = positions[index];
+      const distance = Math.hypot((baseX - x) / (size * 1.08), (baseY - y) / (size * 0.78));
+      const influence = strength * (1 - over(0.10, 1, distance));
+      const radius = lerp(solidRadius, 0.26 + 0.17 * dot.grain, Math.sqrt(influence));
+      surface.radii[index] = radius;
+      circle(paint, baseX, baseY, radius * step * size);
+      if (!dot.interior) continue;
+      const pose = frame.particles[index];
+      pose.x = baseX + dot.driftX * influence * size * 0.52;
+      pose.y = baseY + dot.driftY * influence * size * 0.52;
+      pose.radius = over(0.24, 1, influence) * (dotRadius - 0.075 + 0.08 * dot.grain);
+      circle(context, pose.x, pose.y, pose.radius * step * size * Math.sqrt(pose.opacity));
+    }
+    context.fill();
+    finishSurface(title, width, height);
+  }
+
+  function endHover() {
+    hover = undefined;
   }
 
   function draw(progress: number) {
@@ -316,15 +394,8 @@ export function createInkTransition(canvas: HTMLCanvasElement) {
     if (surfaceTitle !== frame.surface?.title) {
       frame.surface = surfaceTitle ? { title: surfaceTitle, radii: surfaceRadii } : null;
     }
-    if (!surfaceTitle) return;
-
-    drawStencil(surfaceTitle, width, height);
-    paint.fill();
-    paint.globalCompositeOperation = "destination-in";
-    paint.drawImage(stencil!.canvas, 0, 0, width, height);
-    paint.globalCompositeOperation = "source-over";
-    context.drawImage(paint.canvas, 0, 0, width, height);
+    if (surfaceTitle) finishSurface(surfaceTitle, width, height);
   }
 
-  return { prepare, begin, draw };
+  return { prepare, begin, draw, beginHover, drawHover, endHover };
 }

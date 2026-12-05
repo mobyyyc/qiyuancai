@@ -165,6 +165,11 @@
     .transport { display: block; }
   }
 
+  .hero[data-phase="opening"][data-title-hover] {
+    .typedLetter { visibility: hidden; }
+    .transport { display: block; }
+  }
+
   :global(:root:not(:has(:target:not(#intro)))) :global(.site):has(.hero[data-phase="initial"]) > :global(.ruler),
   :global(.site):has(.hero[data-phase="opening"]) > :global(.ruler) {
     visibility: hidden;
