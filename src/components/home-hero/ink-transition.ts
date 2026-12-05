@@ -28,13 +28,14 @@ type Dot = {
 
 type Position = { x: number; y: number; size: number; opacity: number };
 type Particle = Position & { radius: number; velocityX: number; velocityY: number };
-type Route = Position & { delay: number; speed: number; bendX: number; bendY: number; scanX: number };
+type Route = Position & { delay: number; speed: number; bendX: number; bendY: number; scanAt: number };
 type Surface = { title: InkTitle; radii: Float32Array };
 type Frame = { particles: Particle[]; surface: Surface | null };
 
 const solidRadius = 0.89;
 const dotRadius = 0.29;
 const scanStart = 0.71;
+const scanFeather = 0.054;
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const ease = (t: number) => t * t * (3 - 2 * t);
@@ -159,13 +160,17 @@ function routeTo(dot: Dot, start: Particle, title: InkTitle, interrupted: boolea
   const dx = target.x - start.x;
   const dy = target.y - start.y;
   const distance = Math.hypot(dx, dy) || 1;
+  // Let the front lean across the cap height and bend differently through each glyph.
+  const height = -dot.y;
+  const contour = 0.75 * (height - 0.34) + 0.11 * Math.sin(height * 5 + dot.glyph * 0.61);
+  const grain = 0.038 * (dot.grain - 0.5);
   return {
     ...target,
     delay: interrupted ? dot.delay * 0.56 : dot.delay,
     speed: 1 / dot.duration,
     bendX: -dot.bend * dy / distance,
     bendY: dot.bend * dx / distance - 0.045,
-    scanX: (target.x - title.glyphs[0].x) / width,
+    scanAt: (target.x - title.glyphs[0].x + target.size * (contour + grain)) / width,
   };
 }
 
@@ -218,6 +223,7 @@ export function createInkTransition(canvas: HTMLCanvasElement) {
     step: number;
     dots: Dot[];
     targets: Route[];
+    scanRange: readonly [number, number];
     frame: Frame;
     surfaceRadii: Float32Array;
     width: number;
@@ -250,11 +256,14 @@ export function createInkTransition(canvas: HTMLCanvasElement) {
     const { width, height } = bounds;
     resizeSurfaces(width, height);
     const scanWidth = to.right - to.glyphs[0].x;
+    const targets = dots.map((dot, index) => routeTo(dot, origin.particles[index], to, reversed, scanWidth));
+    const thresholds = targets.map(target => target.scanAt);
+    const scanRange = [Math.min(...thresholds) - scanFeather, Math.max(...thresholds) + scanFeather] as const;
     const surfaceRadii = new Float32Array(dots.length);
     if (origin.surface) surfaceRadii.set(origin.surface.radii);
     scene = {
       title: to, origin, step, dots, width, height, interrupted: reversed, progress: 0,
-      targets: dots.map((dot, index) => routeTo(dot, origin.particles[index], to, reversed, scanWidth)),
+      targets, scanRange,
       frame: {
         particles: origin.particles.map(particle => ({ ...particle })),
         surface: origin.surface ? { title: origin.surface.title, radii: surfaceRadii } : null,
@@ -353,13 +362,13 @@ export function createInkTransition(canvas: HTMLCanvasElement) {
 
   function draw(progress: number) {
     if (!scene) return;
-    const { title, origin, targets, dots, step, frame, width, height, interrupted, surfaceRadii } = scene;
+    const { title, origin, targets, scanRange, dots, step, frame, width, height, interrupted, surfaceRadii } = scene;
     const elapsed = progress - scene.progress;
     scene.progress = progress;
     const context = ink!;
     const paint = material!;
     const scan = clamp((progress - scanStart) / (1 - scanStart)) ** 3;
-    const front = lerp(-0.04, 1.065, scan);
+    const front = lerp(scanRange[0], scanRange[1], scan);
     const replacing = progress > scanStart;
     const surfaceTitle = replacing ? title : progress < 0.29 ? origin.surface?.title : undefined;
     const tangent = interrupted ? progress * (1 - over(0, 0.19, progress)) * 0.45 : 0;
@@ -377,7 +386,7 @@ export function createInkTransition(canvas: HTMLCanvasElement) {
       const dot = dots[index];
       const target = targets[index];
       const time = clamp((progress - target.delay) * target.speed);
-      const fill = replacing ? over(-0.033, 0.033, front - target.scanX) * over(0.91, 1, time) : 0;
+      const fill = replacing ? over(-scanFeather, scanFeather, front - target.scanAt) * over(0.91, 1, time) : 0;
       if (dot.interior) {
         const pose = frame.particles[index];
         travelParticle(dot, origin.particles[index], target, pose, progress, elapsed, time, tangent, fill);
