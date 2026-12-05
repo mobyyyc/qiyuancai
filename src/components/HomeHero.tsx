@@ -16,7 +16,7 @@ function titleGeometry(
   nodes: Text[], baseline: HTMLElement, title: HTMLElement, cover: DOMRect, period?: HTMLElement,
 ): InkTitle {
   const range = document.createRange();
-  const { fontFamily, fontSize, color } = getComputedStyle(title);
+  const { fontFamily, fontSize, letterSpacing, color } = getComputedStyle(title);
   const y = baseline.getBoundingClientRect().top - cover.top;
   const glyphs = nodes.flatMap(node => Array.from(node.data, (character, index) => {
     range.setStart(node, index);
@@ -33,8 +33,17 @@ function titleGeometry(
     const last = glyphs[glyphs.length - 1];
     glyphs.push({ ...last, character: ".", x: title.getBoundingClientRect().right - cover.left, opacity: 0 });
   }
-  const right = (period ?? title).getBoundingClientRect().right - cover.left;
-  return { glyphs, font: fontFamily, color, right };
+  const bounds = (period ?? title).getBoundingClientRect();
+  const right = bounds.right - cover.left;
+  const textRun = period ? undefined : nodes.map(node => node.data).join("");
+  const native = period ? undefined : {
+    element: title,
+    x: bounds.left - cover.left,
+    y: bounds.top - cover.top,
+    width: bounds.width,
+    height: bounds.height,
+  };
+  return { glyphs, font: fontFamily, color, right, letterSpacing, textRun, native };
 }
 
 type Phase = "initial" | "opening" | "entering" | "profile" | "returning";
@@ -143,6 +152,7 @@ export default function HomeHero() {
       destination = null;
       setPhase(next);
       clearAnimation();
+      ink?.clearNativeSurface();
     }
 
     function transition(next: Destination, focusHeading = false, resize = false) {
@@ -167,7 +177,7 @@ export default function HomeHero() {
         ...landing,
         glyphs: landing.glyphs.map(glyph => ({ ...glyph, opacity: 1 })),
       };
-      const keepHoverFrame = ink.begin(enter ? landing : main, enter ? main : solidLanding, interrupted, cover);
+      const keepCanvasFrame = ink.begin(enter ? landing : main, enter ? main : solidLanding, interrupted, cover);
 
       const stageOpacity = interrupted ? Number(getComputedStyle(stage!).opacity) : Number(enter);
       const content = Array.from(revealTargets ?? []).flatMap(element => {
@@ -186,7 +196,7 @@ export default function HomeHero() {
       destination = next;
       finishAt = now + duration;
       if (!enter) section!.dataset.replayed = "";
-      if (!keepHoverFrame) ink.draw(0);
+      if (!keepCanvasFrame) ink.draw(0);
       setPhase(enter ? "entering" : "returning");
       const stageEnd = { opacity: Number(!enter) };
       const stageMiddle = { opacity: enter ? 0.12 : 0.84, offset: enter ? 0.62 : 0.79 };

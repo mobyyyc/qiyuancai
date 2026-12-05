@@ -162,6 +162,12 @@
 
     .typedTitle { visibility: hidden; }
     .titleText { opacity: 0; }
+    .titleText[data-ink-mask] {
+      position: relative;
+      z-index: 2;
+      opacity: 1;
+      pointer-events: none;
+    }
     .transport { display: block; }
   }
 
