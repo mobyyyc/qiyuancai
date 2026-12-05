@@ -8,32 +8,7 @@ const gestureThreshold = 12;
 const wheelPause = 80;
 const motionDuration = 360;
 
-const rainColumns = [
-  "01 A3 0F 11 E2 00 8C B7 1D 00 2F A1 82 04",
-  "cf 7b 00 10 ae 5c 28 7d 00 8e 13 99 da 6f",
-  "010 101 011 000 100 001 010 111 001 100 011",
-  "0x4 1c7 60a 2f0 000 f3a 9ab 204 d38 001 22f",
-  "46 32 bb 1a df 00 87 11 5e 24 c8 56 0a 10",
-  "A9 7C 00 3D EA F2 20 1B 06 8F 51 77 0C D2",
-  "mov r02 cmp r04 add r01 nop ret ldr r10 nop",
-  "101 110 000 011 101 100 010 001 110 001 000",
-  "19 a5 02 7f 30 8e 4d 00 20 5b 03 1f aa 71",
-  "9D 21 04 0A D1 8E 12 4C 7F 31 30 AB 77 00",
-];
-
 type Phase = "initial" | "opening" | "entering" | "profile" | "returning";
-
-function CodeRain({ className }: { className: string }) {
-  return (
-    <div className={`${styles.rain} ${className}`} aria-hidden="true">
-      {rainColumns.map((column) => (
-        <div className={styles.column} key={column}>
-          {column.split(" ").map((token, index) => <span key={index}>{token}</span>)}
-        </div>
-      ))}
-    </div>
-  );
-}
 
 export default function HomeHero() {
   const hero = useRef<HTMLElement>(null);
@@ -360,9 +335,8 @@ export default function HomeHero() {
 
   return (
     <header className={styles.hero} id="intro" data-phase="initial" ref={hero}>
-      <CodeRain className={styles.profileRain} />
       <div className={styles.opening} ref={opening}>
-        <CodeRain className={styles.openingRain} />
+        <div className={styles.openingLight} aria-hidden="true" />
         <span className={styles.typedTitle} aria-hidden="true" ref={typingTitle} style={{ "--letter-count": name.length } as CSSProperties}>
           {Array.from(name).map((letter, index) => (
             <span className={styles.typedLetter} key={index} style={{ "--letter-index": index } as CSSProperties}>
