@@ -55,13 +55,15 @@
 
   .typedTitle {
     --typing-start: 110ms;
-    --typing-step: 70ms;
-    --typing-end: calc(var(--typing-start) + var(--letter-count) * var(--typing-step));
+    --typing-step: 78ms;
+    --letter-fade: 110ms;
+    --typing-end: calc(var(--typing-start) + var(--letter-count) * var(--typing-step) + var(--letter-fade));
     position: relative;
   }
 
   .typedLetter {
-    animation: type-letter 1ms step-start both;
+    opacity: 0;
+    animation: type-letter var(--letter-fade) ease-out forwards;
     animation-delay: calc(var(--typing-start) + var(--letter-index) * var(--typing-step));
   }
 
@@ -74,15 +76,15 @@
 
   .caret {
     position: absolute;
-    inset-block-start: 0.14em;
+    inset-block-start: 0.18em;
     inset-inline-start: 0;
     inline-size: max(1px, 0.018em);
-    block-size: 0.72em;
+    block-size: 0.64em;
     background: currentColor;
     opacity: 0;
     animation:
       show-caret var(--typing-end),
-      blink-caret 400ms step-end var(--typing-end) 3;
+      blink-caret 960ms ease-in-out var(--typing-end);
   }
 
   .hero[data-phase="initial"] .caret {
@@ -208,6 +210,10 @@
     animation: none;
   }
 
+  .hero[data-replayed] .typedLetter {
+    opacity: 1;
+  }
+
   .hero:is([data-phase="initial"], [data-phase="opening"]) .chevron {
     animation: nudge 1.6s 0.65s 2 ease-in-out;
   }
@@ -220,17 +226,19 @@
 }
 
 @keyframes type-letter {
-  from { opacity: 0; }
+  from { opacity: 0.08; }
   to { opacity: 1; }
 }
 
 @keyframes show-caret {
-  from, to { opacity: 1; }
+  0% { opacity: 0; }
+  9%, 100% { opacity: 0.48; }
 }
 
 @keyframes blink-caret {
-  0% { opacity: 1; }
-  50%, 100% { opacity: 0; }
+  0%, 42%, 84% { opacity: 0.48; }
+  21%, 63% { opacity: 0.12; }
+  100% { opacity: 0; }
 }
 
 @keyframes fall {

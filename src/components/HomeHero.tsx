@@ -313,9 +313,11 @@ export default function HomeHero() {
       updateWheelListener();
     }
 
-    function positionCaret() {
+    function positionCaret(event?: AnimationEvent) {
       if (phase !== "opening") return;
-      const lastLetter = letters.findLast((letter) => getComputedStyle(letter).opacity === "1");
+      const lastLetter = letters.findLast(
+        (letter) => letter === event?.target || Number(getComputedStyle(letter).opacity) > 0,
+      );
       if (!lastLetter) return;
 
       const bounds = typing!.getBoundingClientRect();
