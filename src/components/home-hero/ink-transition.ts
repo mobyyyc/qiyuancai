@@ -13,7 +13,6 @@ export type InkTitle = {
   right: number;
   letterSpacing: string;
   textRun?: string;
-  native?: { element: HTMLElement; x: number; y: number; width: number; height: number };
 };
 
 type Dot = {
@@ -207,13 +206,11 @@ export function createInkTransition(canvas: HTMLCanvasElement) {
   const ink = canvas.getContext("2d");
   const material = document.createElement("canvas").getContext("2d");
   const stencil = document.createElement("canvas").getContext("2d");
-  const titleMask = document.createElement("canvas").getContext("2d");
   const sampler = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
   if (!ink || !material || !stencil || !sampler) return null;
 
   let cache: { font: string; size: number; step: number; dots: Dot[] } | undefined;
   let stencilTitle: InkTitle | null = null;
-  let maskedTitle: HTMLElement | undefined;
   let hover: {
     title: InkTitle;
     frame: Frame;
@@ -377,60 +374,6 @@ export function createInkTransition(canvas: HTMLCanvasElement) {
     hover = undefined;
   }
 
-  function clearNativeSurface() {
-    if (!maskedTitle) return;
-    maskedTitle.removeAttribute("data-ink-mask");
-    maskedTitle.style.removeProperty("mask");
-    maskedTitle.style.removeProperty("mask-clip");
-    maskedTitle = undefined;
-  }
-
-  function nativeSurfaceFor(title: InkTitle) {
-    const native = titleMask && CSS.supports("mask-image", "linear-gradient(black, black)") ? title.native : undefined;
-    if (!native) {
-      clearNativeSurface();
-      return null;
-    }
-    const { element } = native;
-    if (maskedTitle !== element) {
-      clearNativeSurface();
-      maskedTitle = element;
-      element.setAttribute("data-ink-mask", "");
-    }
-    return native;
-  }
-
-  function paintNativeSurface(title: InkTitle) {
-    const native = nativeSurfaceFor(title);
-    if (!native) return null;
-    const { element, x, y, width, height } = native;
-    const context = titleMask!;
-    const padding = 4;
-    const scale = Math.min(window.devicePixelRatio || 1, 2);
-    const maskWidth = width + padding * 2;
-    const maskHeight = height + padding * 2;
-    const pixelWidth = Math.ceil(maskWidth * scale);
-    const pixelHeight = Math.ceil(maskHeight * scale);
-    if (context.canvas.width !== pixelWidth || context.canvas.height !== pixelHeight) {
-      context.canvas.width = pixelWidth;
-      context.canvas.height = pixelHeight;
-    }
-    const scaleX = pixelWidth / maskWidth;
-    const scaleY = pixelHeight / maskHeight;
-    context.setTransform(scaleX, 0, 0, scaleY, (padding - x) * scaleX, (padding - y) * scaleY);
-    context.clearRect(x - padding, y - padding, maskWidth, maskHeight);
-    context.fillStyle = "black";
-    context.beginPath();
-    return {
-      context,
-      apply() {
-        context.fill();
-        element.style.mask = `url("${context.canvas.toDataURL()}") ${-padding}px ${-padding}px / ${maskWidth}px ${maskHeight}px no-repeat`;
-        element.style.maskClip = "no-clip";
-      },
-    };
-  }
-
   function draw(progress: number) {
     if (!scene) return;
     const { title, origin, targets, scanRange, dots, step, frame, width, height, interrupted, surfaceRadii } = scene;
@@ -448,14 +391,8 @@ export function createInkTransition(canvas: HTMLCanvasElement) {
 
     context.clearRect(0, 0, width, height);
     if (progress >= scanFinish) {
-      const native = nativeSurfaceFor(title);
-      if (native) {
-        native.element.style.removeProperty("mask");
-        native.element.style.removeProperty("mask-clip");
-      } else {
-        drawStencil(title, width, height);
-        context.drawImage(stencil!.canvas, 0, 0, width, height);
-      }
+      drawStencil(title, width, height);
+      context.drawImage(stencil!.canvas, 0, 0, width, height);
       if (previousProgress < scanFinish) {
         for (const [index, target] of targets.entries()) {
           frame.particles[index] = { ...target, radius: 0, velocityX: 0, velocityY: 0 };
@@ -467,9 +404,7 @@ export function createInkTransition(canvas: HTMLCanvasElement) {
     }
     context.fillStyle = title.color;
     context.beginPath();
-    const nativeSurface = surfaceTitle ? paintNativeSurface(surfaceTitle) : null;
-    if (!surfaceTitle) clearNativeSurface();
-    if (surfaceTitle && !nativeSurface) {
+    if (surfaceTitle) {
       paint.clearRect(0, 0, width, height);
       paint.fillStyle = title.color;
       paint.beginPath();
@@ -496,16 +431,14 @@ export function createInkTransition(canvas: HTMLCanvasElement) {
         : origin.surface!.radii[index] * (1 - dissolve);
       surfaceRadii[index] = radius;
       const glyph = surfaceTitle.glyphs[dot.glyph];
-      circle(nativeSurface?.context ?? paint,
-        glyph.x + dot.x * glyph.size, glyph.baseline + dot.y * glyph.size, radius * step * glyph.size);
+      circle(paint, glyph.x + dot.x * glyph.size, glyph.baseline + dot.y * glyph.size, radius * step * glyph.size);
     }
     context.fill();
     if (surfaceTitle !== frame.surface?.title) {
       frame.surface = surfaceTitle ? { title: surfaceTitle, radii: surfaceRadii } : null;
     }
-    if (nativeSurface) nativeSurface.apply();
-    else if (surfaceTitle) finishSurface(surfaceTitle, width, height);
+    if (surfaceTitle) finishSurface(surfaceTitle, width, height);
   }
 
-  return { prepare, begin, draw, beginHover, drawHover, endHover, clearNativeSurface };
+  return { prepare, begin, draw, beginHover, drawHover, endHover };
 }

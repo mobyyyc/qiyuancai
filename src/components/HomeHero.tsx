@@ -36,14 +36,7 @@ function titleGeometry(
   const bounds = (period ?? title).getBoundingClientRect();
   const right = bounds.right - cover.left;
   const textRun = period ? undefined : nodes.map(node => node.data).join("");
-  const native = period ? undefined : {
-    element: title,
-    x: bounds.left - cover.left,
-    y: bounds.top - cover.top,
-    width: bounds.width,
-    height: bounds.height,
-  };
-  return { glyphs, font: fontFamily, color, right, letterSpacing, textRun, native };
+  return { glyphs, font: fontFamily, color, right, letterSpacing, textRun };
 }
 
 type Phase = "initial" | "opening" | "entering" | "profile" | "returning";
@@ -152,7 +145,6 @@ export default function HomeHero() {
       destination = null;
       setPhase(next);
       clearAnimation();
-      ink?.clearNativeSurface();
     }
 
     function transition(next: Destination, focusHeading = false, resize = false) {
