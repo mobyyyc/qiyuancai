@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type CSSProperties } from "react";
 import styles from "./HomeHero.module.css";
 
 const name = "Qiyuan Cai";
@@ -39,16 +39,20 @@ export default function HomeHero() {
   const hero = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const opening = useRef<HTMLDivElement>(null);
+  const typedPeriod = useRef<HTMLSpanElement>(null);
   const movingTitle = useRef<HTMLSpanElement>(null);
+  const movingPeriod = useRef<HTMLSpanElement>(null);
   const cue = useRef<HTMLAnchorElement>(null);
 
   useEffect(() => {
     const section = hero.current;
     const heading = title.current;
     const stage = opening.current;
+    const typedDot = typedPeriod.current;
     const moving = movingTitle.current;
+    const movingDot = movingPeriod.current;
     const link = cue.current;
-    if (!section || !heading || !stage || !moving || !link) return;
+    if (!section || !heading || !stage || !typedDot || !moving || !movingDot || !link) return;
 
     const revealTargets = section.closest(".site")?.querySelectorAll("[data-intro-reveal]");
     const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -110,6 +114,7 @@ export default function HomeHero() {
       );
       const largeFont = parseFloat(getComputedStyle(moving!).fontSize);
       const smallFont = parseFloat(getComputedStyle(heading!).fontSize);
+      const periodOpacity = Number(getComputedStyle(typedDot!).opacity);
       const centerX = cover.left + cover.width / 2 - (bounds.left + bounds.width / 2);
       const centerY = cover.top + cover.height / 2 - (bounds.top + bounds.height / 2);
       const centered = { transform: `translate(${centerX}px, ${centerY}px) scale(1)` };
@@ -128,6 +133,7 @@ export default function HomeHero() {
       const inPlace = { opacity: 1, transform: "translateY(0)" };
       animations = [
         moving!.animate(enter ? [centered, inline] : [inline, centered], timing),
+        movingDot!.animate(enter ? [{ opacity: periodOpacity }, { opacity: 0 }] : fadeIn, timing),
         stage!.animate(enter ? fadeOut : fadeIn, timing),
         ...visibleContent.map((element) => element.animate(enter ? [below, inPlace] : [inPlace, below], timing)),
       ];
@@ -337,10 +343,13 @@ export default function HomeHero() {
         <CodeRain className={styles.openingRain} />
         <span className={styles.typedTitle} aria-hidden="true">
           {Array.from(name).map((letter, index) => (
-            <span key={index} style={{ animationDelay: `${110 + index * 70}ms` }}>
+            <span key={index} style={{ "--letter-index": index } as CSSProperties}>
               {letter}
             </span>
           ))}
+          <span className={styles.period} ref={typedPeriod} style={{ "--letter-index": name.length } as CSSProperties}>
+            .
+          </span>
         </span>
         <a className={styles.cue} href="#profile" ref={cue}>
           Scroll to explore
@@ -351,7 +360,9 @@ export default function HomeHero() {
         <div>
           <h1 tabIndex={-1} ref={title}>
             <span className={styles.titleText}>{name}</span>
-            <span className={styles.movingTitle} aria-hidden="true" ref={movingTitle}>{name}</span>
+            <span className={styles.movingTitle} aria-hidden="true" ref={movingTitle}>
+              {name}<span className={styles.period} ref={movingPeriod}>.</span>
+            </span>
           </h1>
           <p className="intro-study" data-intro-reveal="">
             Computer Science, Artificial Intelligence Specialization
