@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type CSSProperties } from "react";
+import HeroDither from "./HeroDither";
 import styles from "./HomeHero.module.css";
 
 const name = "Qiyuan Cai";
@@ -336,7 +337,7 @@ export default function HomeHero() {
   return (
     <header className={styles.hero} id="intro" data-phase="initial" ref={hero}>
       <div className={styles.opening} ref={opening}>
-        <div className={styles.openingLight} aria-hidden="true" />
+        <HeroDither title={typingTitle} period={typedPeriod} cue={cue} />
         <span className={styles.typedTitle} aria-hidden="true" ref={typingTitle} style={{ "--letter-count": name.length } as CSSProperties}>
           {Array.from(name).map((letter, index) => (
             <span className={styles.typedLetter} key={index} style={{ "--letter-index": index } as CSSProperties}>
