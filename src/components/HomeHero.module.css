@@ -28,6 +28,7 @@
       position: fixed;
       inset: 0;
       overflow: clip;
+      touch-action: pan-x pinch-zoom;
     }
   }
 
@@ -147,9 +148,15 @@
   }
 
   .hero:is([data-phase="entering"], [data-phase="returning"]) {
+    z-index: 1;
+
     :is(.typedTitle, .cue) { visibility: hidden; }
     .titleText { opacity: 0; }
     .movingTitle { display: block; }
+  }
+
+  :global(.site):has(.hero:is([data-phase="entering"], [data-phase="returning"])) > :global(.ruler) {
+    z-index: 2;
   }
 
   .hero:not([data-phase="profile"]) .openingRain .column {

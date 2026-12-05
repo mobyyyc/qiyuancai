@@ -50,6 +50,7 @@ export default function HomeHero() {
     const link = cue.current;
     if (!section || !heading || !stage || !moving || !link) return;
 
+    const revealTargets = section.closest(".site")?.querySelectorAll("[data-intro-reveal]");
     const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
     let phase: Phase = "initial";
     let animations: Animation[] = [];
@@ -104,6 +105,9 @@ export default function HomeHero() {
 
       const bounds = heading!.getBoundingClientRect();
       const cover = stage!.getBoundingClientRect();
+      const visibleContent = Array.from(revealTargets ?? []).filter(
+        (element) => element.getBoundingClientRect().top < cover.bottom,
+      );
       const largeFont = parseFloat(getComputedStyle(moving!).fontSize);
       const smallFont = parseFloat(getComputedStyle(heading!).fontSize);
       const centerX = cover.left + cover.width / 2 - (bounds.left + bounds.width / 2);
@@ -120,9 +124,12 @@ export default function HomeHero() {
       setPhase(enter ? "entering" : "returning");
       const fadeIn = [{ opacity: 0 }, { opacity: 1 }];
       const fadeOut = [{ opacity: 1 }, { opacity: 0 }];
+      const below = { opacity: 0, transform: "translateY(1.25rem)" };
+      const inPlace = { opacity: 1, transform: "translateY(0)" };
       animations = [
         moving!.animate(enter ? [centered, inline] : [inline, centered], timing),
         stage!.animate(enter ? fadeOut : fadeIn, timing),
+        ...visibleContent.map((element) => element.animate(enter ? [below, inPlace] : [inPlace, below], timing)),
       ];
       animations[0].onfinish = () => {
         restoreTop();
@@ -346,7 +353,7 @@ export default function HomeHero() {
             <span className={styles.titleText}>{name}</span>
             <span className={styles.movingTitle} aria-hidden="true" ref={movingTitle}>{name}</span>
           </h1>
-          <p className="intro-study">
+          <p className="intro-study" data-intro-reveal="">
             Computer Science, Artificial Intelligence Specialization
             <br />
             @{" "}
@@ -356,7 +363,7 @@ export default function HomeHero() {
             </a>.
           </p>
         </div>
-        <div className="intro-project">
+        <div className="intro-project" data-intro-reveal="">
           <p className="intro-project-label">Currently building</p>
           <a href="#sliplet">Sliplet <span aria-hidden="true">↗</span></a>
           <p>An iOS app for reading receipts on-device and splitting bills by item.</p>

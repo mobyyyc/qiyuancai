@@ -13,7 +13,7 @@ export default function Home() {
         <HomeHero />
 
         <div>
-          <section className="section about" id="about" aria-labelledby="about-title">
+          <section className="section about" id="about" aria-labelledby="about-title" data-intro-reveal="">
             <h2 id="about-title">About</h2>
             <div className="about-content">
               <p>
@@ -33,7 +33,7 @@ export default function Home() {
             </div>
           </section>
 
-          <section className="section projects" id="projects" aria-labelledby="projects-title">
+          <section className="section projects" id="projects" aria-labelledby="projects-title" data-intro-reveal="">
             <h2 id="projects-title">Projects</h2>
             <ul className="entries project-list" role="list">
               {projects.map((project) => (
@@ -59,6 +59,7 @@ export default function Home() {
             className="section"
             id="experience"
             aria-labelledby="experience-title"
+            data-intro-reveal=""
           >
             <h2 id="experience-title">Experience</h2>
             <ul className="entries experience-list" role="list">
@@ -77,7 +78,7 @@ export default function Home() {
         </div>
       </main>
 
-      <footer className="section" id="contact" aria-labelledby="contact-title">
+      <footer className="section" id="contact" aria-labelledby="contact-title" data-intro-reveal="">
         <h2 id="contact-title">Contact</h2>
         <div className="contact-content">
           <div className="contact-row">
