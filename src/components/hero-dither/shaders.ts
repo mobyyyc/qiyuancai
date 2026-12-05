@@ -82,18 +82,26 @@ float cnoise(vec2 P) {
   return 2.3 * mix(nx.x, nx.y, fadeXY.y);
 }
 
-// One field spans both corners. The phase advances along the diagonal while
-// the neighboring bands bend together on a much larger scale than the dots.
+// Project closely spaced folds onto one diagonal surface. A second wave bends
+// the folds and changes their spacing, so the corners show different sections.
 float flow(vec2 p) {
   vec2 direction = normalize(vec2(1.0, 0.60));
   vec2 across = vec2(-direction.y, direction.x);
   float travel = uTime * uWaveSpeed;
   float along = dot(p, direction);
   float cross = dot(p, across);
-  float curl = cnoise(vec2(along * uWaveFrequency - travel * 0.42, cross * 1.2 + 2.4));
-  float bend = uWaveAmplitude * (0.62 * curl + 0.38 * sin(along * 3.1 - travel * 0.8));
-  float phase = (cross + bend) * 17.5 + along * 2.4 - travel * 1.9;
-  return 0.49 + 0.29 * cos(phase) + 0.09 * cos(phase * 0.52 + 1.2);
+  float bend = uWaveAmplitude * (
+    0.66 * sin(along * 3.8 + cross * 1.85 - travel * 0.54)
+    + 0.34 * sin(along * 6.1 - cross * 2.1 + travel * 0.36)
+  );
+  float depth = 0.50 + 0.50 * cos(along * uWaveFrequency * 2.45 - cross * 3.7 - travel * 0.57);
+  float projected = cross + bend + 0.14 * along * along;
+  float phase = projected * (27.0 + 9.0 * depth) + along * 2.8 - travel * 2.2;
+  float fold = 0.50 + 0.50 * cos(phase);
+  float ridge = pow(fold, 3.5);
+  float shoulder = pow(0.50 + 0.50 * cos(phase - 0.95), 2.1);
+  float light = 0.50 + 0.50 * sin(along * 3.5 + cross * 2.3 + 1.0 - travel * 0.34);
+  return 0.16 + 0.14 * fold + (0.37 + 0.22 * light) * ridge + 0.14 * shoulder;
 }
 
 float imprint(vec2 uv, vec4 region, float direction, float seed) {
