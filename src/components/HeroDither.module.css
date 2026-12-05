@@ -25,9 +25,9 @@
 .surface[data-fallback]::after {
   content: "";
   position: absolute;
-  background-image: radial-gradient(circle, #686c5e 0.55px, transparent 1px);
-  background-size: 6px 6px;
-  opacity: 0.36;
+  background-image: conic-gradient(#686c5e 25%, transparent 0 50%, #686c5e 0 75%, transparent 0);
+  background-size: 4px 4px;
+  opacity: 0.22;
   mask-composite: intersect;
 }
 
@@ -50,11 +50,11 @@
 @media (max-width: 639px) {
   .surface[data-fallback]::before {
     inset: 0 11% 53% 0;
-    opacity: 0.23;
+    opacity: 0.15;
   }
 
   .surface[data-fallback]::after {
     inset: 44% 0 0 19%;
-    opacity: 0.28;
+    opacity: 0.18;
   }
 }
