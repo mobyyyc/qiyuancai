@@ -71,6 +71,7 @@ export default function HomeHero() {
     function setPhase(next: Phase) {
       phase = next;
       section!.dataset.phase = next;
+      link!.inert = next !== "opening";
       if (wheelIsBlocking !== needsBlockingWheel()) updateWheelListener();
     }
 
