@@ -39,7 +39,9 @@ export default function HomeHero() {
   const hero = useRef<HTMLElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const opening = useRef<HTMLDivElement>(null);
+  const typingTitle = useRef<HTMLSpanElement>(null);
   const typedPeriod = useRef<HTMLSpanElement>(null);
+  const typingCaret = useRef<HTMLSpanElement>(null);
   const movingTitle = useRef<HTMLSpanElement>(null);
   const movingPeriod = useRef<HTMLSpanElement>(null);
   const cue = useRef<HTMLAnchorElement>(null);
@@ -48,12 +50,15 @@ export default function HomeHero() {
     const section = hero.current;
     const heading = title.current;
     const stage = opening.current;
+    const typing = typingTitle.current;
     const typedDot = typedPeriod.current;
+    const caret = typingCaret.current;
     const moving = movingTitle.current;
     const movingDot = movingPeriod.current;
     const link = cue.current;
-    if (!section || !heading || !stage || !typedDot || !moving || !movingDot || !link) return;
+    if (!section || !heading || !stage || !typing || !typedDot || !caret || !moving || !movingDot || !link) return;
 
+    const letters = Array.from(typing.querySelectorAll(`.${styles.typedLetter}`));
     const revealTargets = section.closest(".site")?.querySelectorAll("[data-intro-reveal]");
     const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
     let phase: Phase = "initial";
@@ -308,8 +313,21 @@ export default function HomeHero() {
       updateWheelListener();
     }
 
+    function positionCaret() {
+      if (phase !== "opening") return;
+      const lastLetter = letters.findLast((letter) => getComputedStyle(letter).opacity === "1");
+      if (!lastLetter) return;
+
+      const bounds = typing!.getBoundingClientRect();
+      if (!bounds.width) return;
+      const offset = (lastLetter.getBoundingClientRect().right - bounds.left) / bounds.width * 100;
+      caret!.style.insetInlineStart = `calc(${offset}% + 0.065em)`;
+    }
+
     const deepLink = location.hash && location.hash !== "#intro";
     setPhase(!preference.matches && !deepLink && atTop() ? "opening" : "profile");
+    positionCaret();
+    typing.addEventListener("animationstart", positionCaret);
     updateWheelListener();
     window.addEventListener("touchstart", touchStart, { passive: true });
     window.addEventListener("touchmove", touchMove, { passive: true });
@@ -323,6 +341,7 @@ export default function HomeHero() {
 
     return () => {
       skipOpening();
+      typing.removeEventListener("animationstart", positionCaret);
       window.removeEventListener("wheel", wheel);
       window.removeEventListener("touchstart", touchStart);
       window.removeEventListener("touchmove", touchMove);
@@ -341,15 +360,16 @@ export default function HomeHero() {
       <CodeRain className={styles.profileRain} />
       <div className={styles.opening} ref={opening}>
         <CodeRain className={styles.openingRain} />
-        <span className={styles.typedTitle} aria-hidden="true">
+        <span className={styles.typedTitle} aria-hidden="true" ref={typingTitle} style={{ "--letter-count": name.length } as CSSProperties}>
           {Array.from(name).map((letter, index) => (
-            <span key={index} style={{ "--letter-index": index } as CSSProperties}>
+            <span className={styles.typedLetter} key={index} style={{ "--letter-index": index } as CSSProperties}>
               {letter}
             </span>
           ))}
-          <span className={styles.period} ref={typedPeriod} style={{ "--letter-index": name.length } as CSSProperties}>
+          <span className={`${styles.typedLetter} ${styles.period}`} ref={typedPeriod} style={{ "--letter-index": name.length } as CSSProperties}>
             .
           </span>
+          <span className={styles.caret} ref={typingCaret} />
         </span>
         <a className={styles.cue} href="#profile" ref={cue}>
           Scroll to explore

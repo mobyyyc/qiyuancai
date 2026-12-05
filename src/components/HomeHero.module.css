@@ -56,11 +56,11 @@
   .typedTitle {
     --typing-start: 110ms;
     --typing-step: 70ms;
+    --typing-end: calc(var(--typing-start) + var(--letter-count) * var(--typing-step));
     position: relative;
   }
 
-  .typedTitle > span {
-    position: relative;
+  .typedLetter {
     animation: type-letter 1ms step-start both;
     animation-delay: calc(var(--typing-start) + var(--letter-index) * var(--typing-step));
   }
@@ -72,33 +72,21 @@
     inset-inline-start: 100%;
   }
 
-  .typedTitle::before,
-  .typedTitle > span::after {
-    content: "";
+  .caret {
     position: absolute;
     inset-block-start: 0.14em;
+    inset-inline-start: 0;
     inline-size: max(1px, 0.018em);
     block-size: 0.72em;
     background: currentColor;
     opacity: 0;
+    animation:
+      show-caret var(--typing-end),
+      blink-caret 400ms step-end var(--typing-end) 3;
   }
 
-  .typedTitle::before {
-    inset-inline-start: 0;
-    animation: hide-caret var(--typing-start) step-end both;
-  }
-
-  .typedTitle > span::after {
-    inset-inline-start: calc(100% + 0.065em);
-    animation: hide-caret var(--typing-step) step-end both;
-    animation-delay: inherit;
-  }
-
-  .typedTitle > .period::after {
-    animation-name: blink-caret;
-    animation-duration: 400ms;
-    animation-iteration-count: 3;
-    animation-fill-mode: none;
+  .hero[data-phase="initial"] .caret {
+    visibility: hidden;
   }
 
   .movingTitle {
@@ -216,9 +204,7 @@
     animation-duration: 3.4s;
   }
 
-  .hero[data-replayed] .typedTitle > span,
-  .hero[data-replayed] .typedTitle::before,
-  .hero[data-replayed] .typedTitle > span::after {
+  .hero[data-replayed] :is(.typedLetter, .caret) {
     animation: none;
   }
 
@@ -238,9 +224,8 @@
   to { opacity: 1; }
 }
 
-@keyframes hide-caret {
-  from { opacity: 1; }
-  to { opacity: 0; }
+@keyframes show-caret {
+  from, to { opacity: 1; }
 }
 
 @keyframes blink-caret {
