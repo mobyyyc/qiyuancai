@@ -9,6 +9,7 @@ import { setupTitleHover } from "./home-hero/title-hover";
 const name = "Qiyuan Cai";
 const gestureThreshold = 12;
 const wheelPause = 80;
+const wheelTailIdle = 160;
 const motionDuration = 1120;
 type Destination = "opening" | "profile";
 
@@ -99,6 +100,8 @@ export default function HomeHero() {
     });
     let wheelIsBlocking = false;
     let discardWheelTail = false;
+    let lastDiscardedWheelAt = -Infinity;
+    let wheelTailTimer = 0;
     let wheelGesture = {
       lastInput: -Infinity,
       direction: 0,
@@ -131,6 +134,7 @@ export default function HomeHero() {
       section!.dataset.phase = next;
       if (next !== "opening") hover.reset();
       link!.inert = next !== "opening";
+      if (next === "profile" && discardWheelTail) scheduleWheelTailRelease();
       if (wheelIsBlocking !== needsBlockingWheel()) updateWheelListener();
     }
 
@@ -228,9 +232,17 @@ export default function HomeHero() {
     }
 
     function releaseWheelTail() {
+      window.clearTimeout(wheelTailTimer);
       if (!discardWheelTail) return;
       discardWheelTail = false;
       if (wheelIsBlocking !== needsBlockingWheel()) updateWheelListener();
+    }
+
+    function scheduleWheelTailRelease() {
+      window.clearTimeout(wheelTailTimer);
+      const remaining = wheelTailIdle - (performance.now() - lastDiscardedWheelAt);
+      if (remaining <= 0) releaseWheelTail();
+      else wheelTailTimer = window.setTimeout(releaseWheelTail, remaining);
     }
 
     function skipOpening() {
@@ -264,7 +276,10 @@ export default function HomeHero() {
 
       if (holdsScroll()) {
         event.preventDefault();
-        if (direction > 0) discardWheelTail = true;
+        if (direction > 0) {
+          discardWheelTail = true;
+          lastDiscardedWheelAt = performance.now();
+        }
         if (phase === "opening" && direction > 0 && delta >= 2) {
           restoreTop();
           transition("profile");
@@ -283,12 +298,14 @@ export default function HomeHero() {
           releaseWheelTail();
           if (takingOver) {
             const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1;
-            window.scrollBy({ top: event.deltaY * unit, behavior: "instant" });
+            window.scrollBy({ top: event.deltaY * unit, behavior: "smooth" });
             return;
           }
         } else if (direction > 0) {
           // The page is unlocked. Discard only packets from the interrupted swipe.
           event.preventDefault();
+          lastDiscardedWheelAt = performance.now();
+          scheduleWheelTailRelease();
           return;
         }
       }
